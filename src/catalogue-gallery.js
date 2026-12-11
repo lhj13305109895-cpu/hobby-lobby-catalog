@@ -6,20 +6,21 @@ const catalogueDay = new Intl.DateTimeFormat("en-CA", {
 });
 const importedAt = (pattern) => Date.parse(pattern.createdAt) || 0;
 export const LATEST_ARRIVALS_SERIES = "latest-arrivals";
+const GALLERY_ARRIVAL_MONTHS = 2;
 
 export function latestGalleryImportDay(patterns) {
   const latest = patterns.reduce((time, pattern) => Math.max(time, importedAt(pattern)), 0);
   return latest ? catalogueDay.format(latest) : null;
 }
 
-// Use Shanghai calendar dates and clamp shorter months (e.g. March 31 → February 28).
+// Use Shanghai calendar dates and clamp to the last day of shorter months.
 export function galleryMonthWindow(now = Date.now()) {
   const today = catalogueDay.format(now);
   const [year, month, day] = today.split("-").map(Number);
-  const previousMonth = new Date(Date.UTC(year, month - 2, 1));
-  const lastDay = new Date(Date.UTC(year, month - 1, 0)).getUTCDate();
-  previousMonth.setUTCDate(Math.min(day, lastDay));
-  return { start: previousMonth.toISOString().slice(0, 10), end: today };
+  const startMonth = month - 1 - GALLERY_ARRIVAL_MONTHS;
+  const lastDay = new Date(Date.UTC(year, startMonth + 1, 0)).getUTCDate();
+  const start = new Date(Date.UTC(year, startMonth, Math.min(day, lastDay)));
+  return { start: start.toISOString().slice(0, 10), end: today };
 }
 
 export function groupGalleryPatterns(patterns, importOrder, latestDay, now = Date.now()) {

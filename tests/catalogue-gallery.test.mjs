@@ -8,9 +8,9 @@ const now = Date.parse("2026-10-19T08:00:00Z");
 
 test("latest arrivals lead the catalogue while original series keep their ranking and products", () => {
   const products = [
-    pattern("older-one", "A", "2026-09-01T05:00:00Z"),
+    pattern("older-one", "A", "2026-08-01T05:00:00Z"),
     pattern("recent-a", "A", "2026-10-19T06:00:00Z"),
-    pattern("older-many", "C", "2026-09-01T05:00:00Z"),
+    pattern("older-many", "C", "2026-08-01T05:00:00Z"),
     pattern("recent-b1", "B", "2026-10-19T02:00:00Z"),
     pattern("recent-b2", "B", "2026-10-19T02:00:00Z"),
     pattern("set-one", "Sets", "2026-10-19T07:00:00Z", "mixed-set"),
@@ -42,7 +42,7 @@ test("same Shanghai import day combines separate UTC dates", () => {
 
 test("latest arrivals respect filters without treating older matching patterns as new", () => {
   const products = [
-    { ...pattern("older-318", "A", "2026-09-18T12:00:00Z"), model: "318" },
+    { ...pattern("older-318", "A", "2026-08-18T12:00:00Z"), model: "318" },
     { ...pattern("new-318", "B", "2026-10-19T05:00:00Z"), model: "318" },
     { ...pattern("new-319", "A", "2026-10-19T06:00:00Z"), model: "319" },
   ];
@@ -54,10 +54,16 @@ test("latest arrivals respect filters without treating older matching patterns a
   assert.deepEqual(groupGalleryPatterns([pattern("undated", "C")], new Map(), null).map(([family]) => family), ["C"]);
 });
 
-test("one calendar month uses Shanghai dates including both boundaries", () => {
-  assert.deepEqual(galleryMonthWindow(Date.parse("2026-03-31T06:00:00Z")), { start: "2026-02-28", end: "2026-03-31" });
-  const items = [pattern("before", "A", "2026-09-18T15:59:59Z"), pattern("start", "A", "2026-09-18T16:00:00Z"), pattern("end", "B", "2026-10-19T15:59:59Z"), pattern("future", "B", "2026-10-19T16:00:00Z")];
-  assert.deepEqual(groupGalleryPatterns(items, new Map(), null, now)[0][1].map(p => p.id), ["end", "start"]);
+test("two calendar months use Shanghai dates including both boundaries", () => {
+  assert.deepEqual(galleryMonthWindow(Date.parse("2026-01-31T06:00:00Z")), { start: "2025-11-30", end: "2026-01-31" });
+  const items = [
+    pattern("before", "A", "2026-08-18T15:59:59Z"),
+    pattern("start", "A", "2026-08-18T16:00:00Z"),
+    pattern("second-month", "A", "2026-09-01T05:00:00Z"),
+    pattern("end", "B", "2026-10-19T15:59:59Z"),
+    pattern("future", "B", "2026-10-19T16:00:00Z"),
+  ];
+  assert.deepEqual(groupGalleryPatterns(items, new Map(), null, now)[0][1].map(p => p.id), ["end", "second-month", "start"]);
 });
 
 test("each model gets arrivals and rankings based on its own recent designs", () => {
