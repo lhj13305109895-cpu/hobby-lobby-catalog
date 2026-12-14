@@ -80,9 +80,20 @@
     <p id="status" class="status" role="status">选好照片后可以预览编号。</p>
     <div class="save-buttons">
       <button type="button" class="primary" id="process" disabled>批量添加货号</button>
-      <a class="primary download" id="download" hidden>下载成品 ZIP</a>
     </div>
-    <p id="save-note" class="hint">照片在浏览器里处理。成品和编号记录打包下载。</p>
+    <div id="results" hidden>
+      <h2 id="result-title" tabindex="-1">保存成品</h2>
+      <div class="save-buttons" id="result-actions">
+        <button type="button" class="primary" id="save-folder" hidden>批量保存到文件夹</button>
+        <button type="button" class="primary" id="share-all" hidden>保存照片 / 分享</button>
+      </div>
+      <p id="save-note" class="hint"></p>
+      <ul id="result-files" class="result-files" aria-label="成品照片"></ul>
+      <div class="zip-actions" id="zip-actions">
+        <button type="button" class="secondary" id="make-zip">打包 ZIP</button>
+        <a class="secondary download" id="download-zip" hidden>下载 ZIP</a>
+      </div>
+    </div>
   </section>
 </main>
 </body>

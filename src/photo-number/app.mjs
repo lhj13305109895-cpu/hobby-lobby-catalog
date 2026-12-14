@@ -3,7 +3,8 @@ import { prefixes, validTail, addToTail, photoPlan, highestTail, outputName, pho
 const ui = Object.fromEntries([
   'start', 'memory', 'corner', 'order', 'size', 'size-value', 'coordinates', 'x', 'y', 'x-value', 'y-value',
   'files', 'clear', 'dropzone', 'choose', 'count', 'photo-work', 'plan', 'sample', 'sample-stage',
-  'sample-image', 'sample-caption', 'status', 'process', 'download', 'format', 'resolution', 'admin-link',
+  'sample-image', 'sample-caption', 'status', 'process', 'format', 'resolution', 'admin-link',
+  'results', 'result-title', 'result-actions', 'result-files', 'share-all', 'save-folder', 'save-note', 'make-zip', 'download-zip', 'zip-actions',
 ].map(id => [id, document.getElementById(id)]));
 const radios = [...document.querySelectorAll('input[name="prefix"]')];
 const storageKey = 'photo-numbering-1';
@@ -28,7 +29,7 @@ let previewVersion = 0;
 let sampleUrl = null;
 let draggedPointer = null;
 let previewTimer = null;
-let archive = null;
+let results = null;
 const anchors = { right: [100, 100], left: [0, 100], 'top-right': [100, 0], 'top-left': [0, 0], center: [50, 50] };
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -52,13 +53,20 @@ function updateControls() {
   ui.clear.disabled = busy || photos.length === 0;
   ui.process.disabled = busy || photos.length === 0 || !validTail(ui.start.value.trim());
   for (const control of [...radios, ui.start, ui.corner, ui.order, ui.size, ui.x, ui.y, ui.format, ui.resolution]) control.disabled = busy;
+  ui['result-actions'].inert = busy;
+  ui['result-files'].inert = busy;
+  ui['zip-actions'].inert = busy;
 }
 
-function discardArchive() {
-  if (archive) URL.revokeObjectURL(archive.url);
-  archive = null;
-  ui.download.hidden = true;
-  ui.download.removeAttribute('href');
+function discardResults() {
+  results?.entries.forEach(entry => URL.revokeObjectURL(entry.url));
+  if (results?.zipUrl) URL.revokeObjectURL(results.zipUrl);
+  results = null;
+  ui.results.hidden = true;
+  ui['result-files'].replaceChildren();
+  ui['download-zip'].hidden = true;
+  ui['download-zip'].removeAttribute('href');
+  ui['make-zip'].hidden = false;
 }
 
 function labelStyle() {
@@ -206,7 +214,7 @@ function updatePlan() {
 }
 
 function changePlan() {
-  discardArchive();
+  discardResults();
   updatePlan();
   ui.status.textContent = !photos.length ? '选好照片后可以预览编号。' : validTail(ui.start.value.trim())
     ? '核对编号和样图后，可以生成照片。' : '起始尾号请填写数字。';
@@ -259,7 +267,7 @@ for (const radio of radios) radio.addEventListener('change', () => {
 ui.start.addEventListener('input', changePlan);
 ui.order.addEventListener('change', changePlan);
 function changeLabelStyle() {
-  discardArchive();
+  discardResults();
   updateStyleControls();
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => showSample(currentPlan().find(item => item.file === selectedPhoto)), 90);
@@ -306,7 +314,7 @@ ui.process.addEventListener('click', async () => {
   if (!window.confirm(`生成 ${plan.length} 张照片\n编号从 ${plan[0].code} 到 ${plan.at(-1).code}。继续？`)) return;
   const series = prefix;
   const style = labelStyle();
-  discardArchive();
+  discardResults();
   busy = true;
   updateControls();
   const entries = [];
@@ -320,7 +328,7 @@ ui.process.addEventListener('click', async () => {
       try {
         const result = await renderPhoto(item.file, item.code, style);
         const name = outputName(item.file.name, result.extension, used);
-        entries.push({ name, blob: result.blob });
+        entries.push({ name, blob: result.blob, tail: item.tail, code: item.code });
         rows.push(`成功\t${oneLine(item.file.name)}\t${item.code}\t${name}`);
         last = item.tail;
       } catch (error) {
@@ -333,26 +341,20 @@ ui.process.addEventListener('click', async () => {
       ui.status.textContent += ' 可尝试选用 JPG 或 PNG 照片。';
       return;
     }
-    entries.push({ name: '货号添加记录.txt', blob: new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/plain;charset=utf-8' }) });
-    const blob = await photoZip(entries);
-    archive = { url: URL.createObjectURL(blob), series, last, saved: false };
-    ui.download.href = archive.url;
-    ui.download.download = `已加货号_${plan[0].code}至${series}-${last}.zip`;
-    ui.download.hidden = false;
-    ui.download.focus();
-    ui.status.textContent += ' 下载后会记住本批尾号。';
-  } catch (error) {
-    ui.status.textContent = `打包失败。${error.message}`;
+    results = {
+      entries, series, last, folders: [], zipUrl: null,
+      zipName: `已加货号_${plan[0].code}至${series}-${last}.zip`,
+      record: { name: '货号添加记录.txt', blob: new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/plain;charset=utf-8' }) },
+    };
+    showResults(results);
   } finally {
     busy = false;
     updateControls();
   }
 });
 
-ui.download.addEventListener('click', () => {
-  if (!archive || archive.saved) return;
+function rememberExport(series, last, message) {
   const saved = readMemory();
-  const { series, last } = archive;
   for (const key of prefixes) {
     const latest = saved.last[key];
     if (latest) memory.last[key] = highestTail(memory.last[key], latest);
@@ -361,13 +363,158 @@ ui.download.addEventListener('click', () => {
   memory.prefix = series;
   try { localStorage.setItem(storageKey, JSON.stringify(memory)); storageAvailable = true; }
   catch { storageAvailable = false; }
-  archive.saved = true;
   ui.start.value = nextTail(series);
   updateMemoryText();
   updatePlan();
   ui.status.textContent = storageAvailable
-    ? `下载已发起。${series} 系列已记到 ${series}-${memory.last[series]}。`
-    : `下载已发起。请记下当前尾号 ${series}-${last}，此浏览器无法长期保存。`;
+    ? `${message} 已记到 ${series}-${memory.last[series]}。`
+    : `${message} 请记下尾号 ${series}-${memory.last[series]}。`;
+}
+
+function canSharePhotos(files) {
+  try { return typeof navigator.share === 'function' && navigator.canShare?.({ files }) === true; }
+  catch { return false; }
+}
+
+function showResults(batch) {
+  for (const image of batch.entries) {
+    image.file = new File([image.blob], image.name, { type: image.blob.type });
+    image.url = URL.createObjectURL(image.blob);
+  }
+  const folderSupported = typeof window.showDirectoryPicker === 'function';
+  const files = batch.entries.map(image => image.file);
+  ui['save-folder'].hidden = !folderSupported;
+  ui['share-all'].hidden = folderSupported || !canSharePhotos(files);
+  const directOnly = !folderSupported && ui['share-all'].hidden;
+  ui['result-actions'].hidden = directOnly;
+  ui['save-note'].textContent = folderSupported
+    ? '选一个文件夹即可一次保存整批照片。'
+    : directOnly ? '可点每张图片旁的「保存图片」。' : '在系统菜单里选「存储图像」或手机提供的保存选项。';
+  ui['result-files'].replaceChildren(...batch.entries.map(image => {
+    const row = document.createElement('li');
+    const thumb = document.createElement('img');
+    thumb.src = image.url;
+    thumb.alt = '';
+    thumb.loading = 'lazy';
+    const code = document.createElement('strong');
+    code.textContent = image.code;
+    const name = document.createElement('small');
+    name.textContent = image.name;
+    const description = document.createElement('div');
+    description.append(code, name);
+    const download = document.createElement('a');
+    download.className = `${directOnly ? 'primary' : 'secondary'} download`;
+    download.href = image.url;
+    download.download = image.name;
+    download.textContent = '保存图片';
+    download.setAttribute('aria-label', `保存图片 ${image.code}`);
+    download.addEventListener('click', () => rememberExport(batch.series, image.tail, '已发起图片下载。'));
+    const actions = document.createElement('div');
+    actions.className = 'result-file-actions';
+    actions.append(download);
+    if (!folderSupported && canSharePhotos([image.file])) {
+      const share = document.createElement('button');
+      share.type = 'button';
+      share.className = 'secondary';
+      share.textContent = '分享';
+      share.setAttribute('aria-label', `分享 ${image.code}`);
+      share.addEventListener('click', () => sharePhotos(batch, [image], image.tail));
+      actions.prepend(share);
+    }
+    row.append(thumb, description, actions);
+    return row;
+  }));
+  ui.results.hidden = false;
+  ui['result-title'].focus();
+}
+
+async function sharePhotos(batch, entries, last) {
+  if (busy) return;
+  busy = true;
+  updateControls();
+  try {
+    await navigator.share({ files: entries.map(image => image.file) });
+    rememberExport(batch.series, last, '已交给系统分享。');
+  } catch (error) {
+    if (error.name !== 'AbortError') ui.status.textContent = '系统未能分享照片，可以逐张点「保存图片」。';
+  } finally {
+    busy = false;
+    updateControls();
+  }
+}
+
+ui['share-all'].addEventListener('click', () => {
+  if (results) sharePhotos(results, results.entries, results.last);
+});
+
+ui['save-folder'].addEventListener('click', async () => {
+  if (!results || busy) return;
+  const batch = results;
+  let last = '';
+  let written = 0;
+  busy = true;
+  updateControls();
+  try {
+    const folder = await window.showDirectoryPicker({ id: 'photo-number-output', mode: 'readwrite' });
+    let saved;
+    for (const previous of batch.folders) {
+      if (await folder.isSameEntry(previous.folder)) { saved = previous.saved; break; }
+    }
+    if (!saved) {
+      saved = new Set();
+      batch.folders.push({ folder, saved });
+    }
+    const used = new Set();
+    for await (const name of folder.keys()) used.add(name.toLowerCase());
+    for (const image of batch.entries) {
+      if (saved.has(image)) continue;
+      const name = outputName(image.name, image.name.split('.').pop(), used);
+      const file = await folder.getFileHandle(name, { create: true });
+      const stream = await file.createWritable();
+      try {
+        await stream.write(image.blob);
+        await stream.close();
+      } catch (error) {
+        await stream.abort().catch(() => {});
+        throw error;
+      }
+      saved.add(image);
+      last = image.tail;
+      written++;
+    }
+    if (written) rememberExport(batch.series, last, `已保存 ${written} 张到「${folder.name}」。`);
+    else ui.status.textContent = `这批照片已保存到「${folder.name}」。`;
+  } catch (error) {
+    if (written) rememberExport(batch.series, last, `已保存 ${written} 张，其余可再试一次。`);
+    else if (error.name !== 'AbortError') ui.status.textContent = '无法写入这个文件夹，可换一个文件夹或逐张保存。';
+  } finally {
+    busy = false;
+    updateControls();
+  }
+});
+
+ui['make-zip'].addEventListener('click', async () => {
+  if (!results || busy) return;
+  busy = true;
+  updateControls();
+  try {
+    const blob = await photoZip([...results.entries, results.record]);
+    results.zipUrl = URL.createObjectURL(blob);
+    ui['download-zip'].href = results.zipUrl;
+    ui['download-zip'].download = results.zipName;
+    ui['download-zip'].hidden = false;
+    ui['make-zip'].hidden = true;
+    ui.status.textContent = 'ZIP 已准备好，可以下载。';
+  } catch (error) {
+    ui.status.textContent = `打包失败。${error.message}`;
+  } finally {
+    busy = false;
+    updateControls();
+  }
+});
+
+ui['download-zip'].addEventListener('click', () => {
+  if (results) rememberExport(results.series, results.last, '已发起 ZIP 下载。');
 });
 
 radios.find(radio => radio.value === prefix).checked = true;
