@@ -50,5 +50,9 @@ test("generated product pages expose canonical, image and Product JSON-LD", () =
       assert.ok(html.includes("2.0L ¥37 RMB / 20 pcs"));
       assert.ok(html.includes('"lowPrice":"37"'));
     }
+    if (product.model === "322") {
+      assert.ok(html.includes("1.0L ¥26 RMB / 30 pcs"), product.catalogueCode);
+      assert.ok(html.includes("1.3L ¥28 RMB / 24 pcs"), product.catalogueCode);
+    }
   }
 });
