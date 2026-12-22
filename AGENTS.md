@@ -20,6 +20,8 @@ Build app UI in `src/`. Keep `.openai/hosting.json`, `worker/index.js`, `scripts
 
 ## Durable Product Decisions
 
+- Website Studio’s 319 套装 and 318 套装 each contain one pot and two 62 mm 外撇口杯. Keep these presets separate from the 一大一小 pot combinations.
+
 - Add the 62 mm tall, 62 mm outer rim diameter cup to the original website Studio’s 选择壶型 control as 外撇口杯 (`?capacity=cup62`). Its 179 × 45 mm artwork wraps once around the curved exterior. The 8 mm lower margin is estimated from the sample. Keep ink off the rim and liner. The existing 145 route still selects 318 2.0L.
 
 - On 2026-11-24 the user reported a photo-export failure for `322-34` in the formal release and confirmed they had republished after the previous fix. Do not dismiss this as an old preview. The hosted JPEG was valid (32,540 bytes), and real network integration exported `318B-23`, `318B-22`, `322-34` into both formats with three embedded photos and shared persistent caching. The original phone failure cause remains unconfirmed because the old modal hid its stage/detail. Remote export now allows up to three attempts for transient download/read/incomplete-file errors, refreshes the request on retry, preserves already validated photo caches, and stops immediately for domain, cancellation, certificate and permanent HTTP errors. Show localized failure stage, public code, attempts and the original short error in the modal; retain website mode and the cumulative media guard. A new build or desktop download does not prove the formal WeChat release is updated or phone export is fixed.
