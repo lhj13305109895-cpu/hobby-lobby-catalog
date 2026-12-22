@@ -3,7 +3,7 @@ import * as THREE from "three";
 export const CUP62 = {
   height: 62, rimDiameter: 62, wrapWidth: 179, maxPrintHeight: 45,
   // Estimated from the sample: leave 8 mm at the foot and 9 mm at the rim.
-  printBottom: 8, bodyName: "BODY_PRINT_CUP62", color: "#faf8f0",
+  printBottom: 8, bodyName: "BODY_PRINT_CUP62",
 } as const;
 
 // The same radius/height Béziers (mm) as the 62 mm CAD model.

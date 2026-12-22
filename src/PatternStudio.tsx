@@ -3102,7 +3102,7 @@ export function PotStudio() {
             </div>
             <div className="product-color-presets" aria-label="壶身常用颜色">
               {[
-                [isCup ? CUP62.color : DEFAULT_BODY_COLOR, "奶油白"],
+                [DEFAULT_BODY_COLOR, "奶油白"],
                 ["#ffffff", "纯白"],
                 ["#efe2c7", "奶油色"],
                 ["#dbe5dc", "浅绿色"],

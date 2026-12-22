@@ -20,6 +20,8 @@ Build app UI in `src/`. Keep `.openai/hosting.json`, `worker/index.js`, `scripts
 
 ## Durable Product Decisions
 
+- The 62 mm cup exterior uses the same default beige (#ffeec2) as the 318 and 319 bodies in both standalone and set previews. Keep the metal liner and artwork colours independent.
+
 - Website Studio’s 319 套装 and 318 套装 each contain one pot and two 62 mm 外撇口杯. Keep these presets separate from the 一大一小 pot combinations.
 
 - Add the 62 mm tall, 62 mm outer rim diameter cup to the original website Studio’s 选择壶型 control as 外撇口杯 (`?capacity=cup62`). Its 179 × 45 mm artwork wraps once around the curved exterior. The 8 mm lower margin is estimated from the sample. Keep ink off the rim and liner. The existing 145 route still selects 318 2.0L.

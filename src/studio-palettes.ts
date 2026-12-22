@@ -1,4 +1,3 @@
-import { CUP62 } from "./studio-cup62.ts";
 export const STUDIO_CAPACITIES = ["1.6", "2.0", "1.2", "145", "322", "322-1.0", "cup62"] as const;
 export type PaletteCapacity = typeof STUDIO_CAPACITIES[number];
 export type ProductPalette = { bodyColor: string; lidColor: string };
@@ -14,7 +13,7 @@ export function getPairCapacities(mode: "none" | keyof typeof PAIR_CAPACITIES): 
   return mode === "none" ? [] : [...PAIR_CAPACITIES[mode]];
 }
 export function createCapacityPalettes(bodyColor: string, lidColor: string): CapacityPalettes {
-  return Object.fromEntries(STUDIO_CAPACITIES.map(capacity => [capacity, { bodyColor: capacity === "cup62" ? CUP62.color : bodyColor, lidColor }])) as CapacityPalettes;
+  return Object.fromEntries(STUDIO_CAPACITIES.map(capacity => [capacity, { bodyColor, lidColor }])) as CapacityPalettes;
 }
 export function setPaletteColor(palettes: CapacityPalettes, capacity: PaletteCapacity, field: keyof ProductPalette, color: string) {
   palettes[capacity][field] = color;
