@@ -131,6 +131,7 @@ input[type="range"] { width: 100%; height: 3px; accent-color: var(--accent); }
 .capacity-segmented { grid-template-columns: repeat(4, 1fr); }
 .capacity-segmented .model-322-button { grid-column: span 2; border-top: 1px solid var(--line, #dedbd4); }
 .capacity-segmented button { height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.capacity-segmented .cup62-button { grid-column: 1 / -1; border-top: 1px solid var(--line, #dedbd4); flex-direction: row; gap: 10px; height: 44px; }
 .capacity-segmented strong { font-size: 13px; }
 .capacity-segmented small { font: 9px monospace; opacity: .76; }
 .group-count-segmented { grid-template-columns: repeat(4, 1fr); }
@@ -200,4 +201,15 @@ input[type="range"] { width: 100%; height: 3px; accent-color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .001ms !important; }
+}
+
+@media (max-width: 620px) {
+  .cup-studio .topbar { gap: 8px; padding: 10px 12px; min-height: 62px; }
+  .cup-studio .brand-mark { flex: 0 0 30px; height: 30px; font-size: 18px; }
+  .cup-studio .topbar h1 { font-size: 14px; letter-spacing: 0; white-space: nowrap; }
+  .cup-studio .top-actions { align-items: center; }
+  .cup-studio .top-actions :is(.studio-back-link, .primary-button) { white-space: nowrap; padding-inline: 7px; font-size: 12px; }
+}
+@media (max-width: 359px) {
+  .cup-studio .brand-mark { display: none; }
 }

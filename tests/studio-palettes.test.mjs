@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import { STUDIO_CAPACITIES, createCapacityPalettes, setPaletteColor, getPairCapacities, tagPaletteMaterial, getMaterialPalette } from '../src/studio-palettes.ts';
 
-test('all six palettes have independent objects and the required cream defaults', () => {
+test('independent palettes retain the six pot defaults and ivory cup', () => {
   const palettes = createCapacityPalettes('#ffeec2', '#ffeec2');
-  assert.equal(new Set(Object.values(palettes)).size, 6);
-  for (const capacity of STUDIO_CAPACITIES) assert.deepEqual(palettes[capacity], {bodyColor:'#ffeec2',lidColor:'#ffeec2'});
+  assert.equal(new Set(Object.values(palettes)).size, 7);
+  for (const capacity of STUDIO_CAPACITIES) assert.deepEqual(palettes[capacity], {bodyColor:capacity === 'cup62' ? '#faf8f0' : '#ffeec2',lidColor:'#ffeec2'});
   assert.deepEqual(getPairCapacities('none'), []);
   assert.deepEqual(getPairCapacities('319'), ['1.6','2.0']);
   assert.deepEqual(getPairCapacities('318'), ['1.2','145']);
