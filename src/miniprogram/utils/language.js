@@ -22,5 +22,21 @@ Object.assign(words.en,{quantity:'Quantity (cartons)',carton:'carton',pcs:'pcs',
 Object.assign(words.zh,{quantity:'数量（件）',carton:'件',pcs:'只',totalPieces:'合计只数',exportHint:'照片 · 货号 · 容量 · 装箱量 · 数量（件）'});
 Object.assign(words.en,{exportPdf:'Export full selection (PDF)',openPdf:'Open full selection',exportExcel:'Export Excel (editable)',exportReady:'Selection file ready'});
 Object.assign(words.zh,{exportPdf:'导出完整选款单（PDF）',openPdf:'查看完整选款单',exportExcel:'导出 Excel（可编辑）',exportReady:'选款单已生成'});
+Object.assign(words.en, {
+  clearSelection: 'Clear all',
+  clearSelectionConfirm: 'Remove all items from your selection?',
+  clearSelectionAction: 'Clear',
+  clearSelectionCancel: 'Cancel',
+  selectionCleared: 'Selection cleared',
+  clearSelectionError: 'Could not clear the selection. Try again.'
+});
+Object.assign(words.zh, {
+  clearSelection: '一键清空',
+  clearSelectionConfirm: '确定移除清单里的全部选款吗？',
+  clearSelectionAction: '清空',
+  clearSelectionCancel: '取消',
+  selectionCleared: '清单已清空',
+  clearSelectionError: '清空失败，请重试'
+});
 function toggle(page) { const lang=current()==='en'?'zh':'en'; try{wx.setStorageSync('hobby-mini-language',lang);}catch(e){wx.showToast({title:'Could not save / 保存失败',icon:'none'});return;} setup(page); }
 module.exports={current,setup,toggle,exportPhotoError};

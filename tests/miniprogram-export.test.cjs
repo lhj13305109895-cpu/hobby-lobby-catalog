@@ -339,3 +339,40 @@ test('basket defaults to continuous PDF, keeps Excel separate and invalidates bo
   const row=config.data.items[0];config.quantity({currentTarget:{dataset:{id:row.productId,capacity:row.offer.id}},detail:{value:'2'}});assert.equal(Object.keys(config.data.exportPaths).length,0);
   await config.exportSelection();assert.equal(created.length,3);assert.equal(created[2].items[0].quantity,2);
 });
+
+test('clear-all preserves selections on cancel and clears saved rows and export links on confirm',()=>{
+  const rows=selected();
+  storage['hobby-mini-language']='zh';
+  const modals=[];
+  let page;
+  Object.assign(wx,{
+    setTabBarItem(){},
+    showToast(){},
+    showModal(options){modals.push(options);}
+  });
+  const file=path.resolve(__dirname,'../miniprogram/pages/basket/index.js');
+  vm.runInNewContext(fs.readFileSync(file,'utf8'),{require:createRequire(file),wx,Page:config=>{page=config;}});
+  page.setData=function(data){Object.assign(this.data,data);};
+  page.onShow();
+  page.setData({exportPath:'/saved/selection.pdf',exportPaths:{pdf:'/saved/selection.pdf',xlsx:'/saved/selection.xlsx'}});
+
+  page.setData({exporting:true});
+  page.clearSelection();
+  assert.equal(modals.length,0);
+  page.setData({exporting:false});
+  page.clearSelection();
+  modals.at(-1).success({confirm:false});
+  assert.equal(selection.read().length,rows.length);
+  assert.equal(page.data.items.length,rows.length);
+  assert.equal(page.data.exportPaths.pdf,'/saved/selection.pdf');
+
+  page.clearSelection();
+  modals.at(-1).success({confirm:true});
+  assert.deepEqual(selection.read(),[]);
+  assert.equal(page.data.items.length,0);
+  assert.equal(page.data.exportPath,'');
+  assert.equal(Object.keys(page.data.exportPaths).length,0);
+  page.onShow();
+  assert.equal(page.data.items.length,0);
+  assert.equal(storage['hobby-mini-language'],'zh');
+});

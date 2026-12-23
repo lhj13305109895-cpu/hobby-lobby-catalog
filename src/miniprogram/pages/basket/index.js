@@ -7,6 +7,26 @@ Page({
   onShow(){language.setup(this);this.refresh();},
   refresh(){this.setData({items:selection.items(this.data.lang),exportPath:'',exportPaths:{}});},
   remove(e){if(this.data.exporting)return;selection.toggle(e.currentTarget.dataset.id,e.currentTarget.dataset.capacity);this.refresh();},
+  clearSelection() {
+    if(this.data.exporting || !this.data.items.length) return;
+    const {t}=this.data;
+    wx.showModal({
+      title:t.clearSelection,
+      content:t.clearSelectionConfirm,
+      confirmText:t.clearSelectionAction,
+      confirmColor:'#9b302f',
+      cancelText:t.clearSelectionCancel,
+      success:({confirm})=>{
+        if(!confirm || this.data.exporting) return;
+        if(selection.clear()) {
+          this.refresh();
+          wx.showToast({title:t.selectionCleared,icon:'success'});
+        } else {
+          wx.showToast({title:t.clearSelectionError,icon:'none'});
+        }
+      }
+    });
+  },
   quantity(e){
     if(this.data.exporting)return;
     const {id,capacity}=e.currentTarget.dataset;
