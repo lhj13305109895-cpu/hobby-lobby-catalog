@@ -884,6 +884,67 @@ function extendBodyToTwoLiterLegacy(model: THREE.Object3D) {
   });
 }
 
+// Reshape the 319 rocker in the scan's millimetre frame before the 2L lift.
+// The rocker and dome share vertices. Keep the radius on the dome side of
+// the joint so narrowing the tab doesn't leave gaps in the circular lid.
+function shape319Button(x: number, y: number, h: number, out: THREE.Vector3) {
+  const smooth = THREE.MathUtils.smoothstep;
+  const head = smooth(h, 219, 224) * smooth(x, 26, 33);
+  const width = 1 - 0.28 * head * (1 - smooth(Math.abs(y), 17.5, 27));
+  const side = y * width;
+  const tip = smooth(x, 45, 60);
+  const radial = Math.sqrt(x * x + y * y - side * side);
+  const reach = THREE.MathUtils.lerp(radial, x + 8 * head, tip);
+  // The shallow finger seat belongs near the free end of the solid top.
+  const seat = Math.max(0, 1 - ((reach - 61) ** 2 + side * side) / 81);
+  const depth = 0.95 * seat * seat * smooth(h, 226, 232);
+  return out.set(reach, side, h - depth);
+}
+
+function fill319ButtonTop(model: THREE.Object3D) {
+  const shell = model.getObjectByName("POT_ORIGINAL_500K");
+  if (!(shell instanceof THREE.Mesh)) return;
+  const geometry = shell.geometry as THREE.BufferGeometry;
+  const positions = geometry.getAttribute("position");
+  const normals = geometry.getAttribute("normal");
+  const normal = new THREE.Vector3();
+  const original = new THREE.Vector3();
+  const point = new THREE.Vector3();
+  const dx = new THREE.Vector3(), dy = new THREE.Vector3(), dh = new THREE.Vector3();
+  const jacobian = new THREE.Matrix3();
+  for (let i = 0; i < positions.count; i++) {
+    let h = -positions.getZ(i) * 1000;
+    if (h <= 219) continue;
+    const x = positions.getX(i) * 1000 + 10.07;
+    const y = positions.getY(i) * 1000;
+    if (x <= 26 || Math.abs(y) >= 27) continue;
+    normal.fromBufferAttribute(normals, i);
+    normal.z *= -1;
+    // Fill the scan's original 7 mm recess up to its surrounding surface.
+    const localX = x - 47.57;
+    const r2 = localX * localX + y * y;
+    if (r2 < 121 && h > 226 && normal.z > 0) {
+      const blend = THREE.MathUtils.smoothstep(Math.sqrt(r2), 9, 11);
+      const height = 234.54 - 0.0079 * localX * localX - 0.0061 * y * y;
+      h = THREE.MathUtils.lerp(height, h, blend);
+      original.copy(normal);
+      normal.set(0.0158 * localX, 0.0122 * y, 1).normalize().lerp(original, blend);
+    }
+    shape319Button(x, y, h, point);
+    positions.setXYZ(i, (point.x - 10.07) / 1000, point.y / 1000, -point.z / 1000);
+    // Transform the authored smooth normals with the local deformation.
+    const step = 0.01;
+    shape319Button(x + step, y, h, dx).sub(point);
+    shape319Button(x, y + step, h, dy).sub(point);
+    shape319Button(x, y, h + step, dh).sub(point);
+    jacobian.set(dx.x, dy.x, dh.x, dx.y, dy.y, dh.y, dx.z, dy.z, dh.z);
+    normal.applyNormalMatrix(jacobian.invert().transpose());
+    normals.setXYZ(i, normal.x, normal.y, -normal.z);
+  }
+  positions.needsUpdate = true;
+  normals.needsUpdate = true;
+}
+
 function extendBodyToTwoLiter(model: THREE.Object3D) {
   let printSurface: THREE.Mesh | null = null;
   const fixtureMeshes: THREE.Mesh[] = [];
@@ -1152,6 +1213,7 @@ function configureFixturePartMaterial(
     shader.uniforms.uPartBodyTopHeight = uniforms.bodyTopHeight;
     shader.uniforms.uPartBodyCenter = uniforms.bodyCenter;
     shader.uniforms.uPartFixtureRadius = uniforms.fixtureRadius;
+    shader.uniforms.uButtonDatum = { value: printBox.max.y };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -1179,6 +1241,7 @@ varying vec3 vPartRadialViewNormal;
 uniform vec3 uPartBodyColor;
 uniform vec3 uPartFixtureColor;
 uniform float uPartBodyTopHeight;
+uniform float uButtonDatum;
 uniform vec2 uPartBodyCenter;
 uniform float uPartFixtureRadius;`,
       )
@@ -1258,9 +1321,25 @@ if (partIsBody < 0.5) {
   material.clearcoatRoughness = 0.8;
 #endif
 }`,
+      )
+      .replace(
+        "#include <tonemapping_fragment>",
+        `#include <tonemapping_fragment>
+// Local contact shading for the button's rounded hinge and shallow thumb rest.
+vec2 button = vec2(vPartLocalPosition.x - uPartBodyCenter.x, vPartLocalPosition.y) * 1000.0;
+float buttonHeight = (partHeight - uButtonDatum) * 1000.0;
+float joint = length(vec2(min(button.x - 44.9, 0.0), button.y)) - 12.0;
+float jointWidth = clamp(0.7 * fwidth(joint), 0.32, 0.8);
+float hinge = (1.0 - smoothstep(0.0, jointWidth, abs(joint)))
+  * (1.0 - smoothstep(40.0, 45.0, button.x)) * smoothstep(39.0, 46.0, buttonHeight);
+vec2 finger = (button - vec2(61.0, 0.0)) / 9.0;
+float seat = (1.0 - smoothstep(0.45, 1.0, length(finger))) * smoothstep(45.0, 47.0, buttonHeight);
+float edge = smoothstep(37.0, 43.0, button.x) * (1.0 - smoothstep(12.0, 12.6, abs(button.y)))
+  * smoothstep(37.0, 40.0, buttonHeight) * (1.0 - smoothstep(44.0, 47.0, buttonHeight));
+gl_FragColor.rgb *= 1.0 - 0.62 * hinge - 0.16 * edge - seat * (0.045 - 0.04 * finger.x);`,
       );
   };
-  material.customProgramCacheKey = () => "fixture-part-real-product-matte-v20-preserved-shoulder-aa";
+  material.customProgramCacheKey = () => "319-matte-closed-rocker-v1";
   material.needsUpdate = true;
   return uniforms;
 }
@@ -1680,6 +1759,7 @@ export function PotStudio() {
           // diameter stay equal in the pair instead of enlarging the short pot.
           const reference322Size = pairIs322 ? new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()) : null;
           if (pairIs322) configure322ModelHeight(model, get322BodyHeightMm(kind));
+          if (uses319PairRecipe) fill319ButtonTop(model);
           if (pairIsTwoLiter) extendBodyToTwoLiter(model);
           const rawBox = new THREE.Box3().setFromObject(model);
           const rawSize = rawBox.getSize(new THREE.Vector3());
@@ -1922,6 +2002,7 @@ export function PotStudio() {
       const displayModel = (model: THREE.Group) => {
           if (disposed) return;
           const { bodyColor, lidColor } = capacityPalettesRef.current[capacity];
+          if (capacity === "1.6" || capacity === "2.0") fill319ButtonTop(model);
           if (isTwoLiter) extendBodyToTwoLiter(model);
           if (is322) configure322ModelHeight(model, body322HeightMm);
           const box = new THREE.Box3().setFromObject(model);
