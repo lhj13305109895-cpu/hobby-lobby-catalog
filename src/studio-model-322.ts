@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import { addSteelShader } from "./studio-brushed-steel.ts";
 
 export const POT_322_WRAP_WIDTH_MM = 364.11;
 export const POT_322_BODY_HEIGHT_MM = 151;
@@ -101,6 +102,8 @@ export function configure322BodyPrint(material: THREE.MeshPhysicalMaterial, heig
           gl_FragColor.rgb = mix(gl_FragColor.rgb, printColor.rgb, coverage * printColor.a);
         #endif
       `);
+    addSteelShader(shader, material, "1.0", "position * 1000.0",
+      "normalize(normalMatrix * vec3(position.x, 0.0, position.z))");
   };
   material.customProgramCacheKey = () => `322-direct-body-source-color-v2-${heightRatio}`;
   material.needsUpdate = true;

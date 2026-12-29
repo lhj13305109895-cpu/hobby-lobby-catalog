@@ -126,6 +126,13 @@ input[type="range"] { width: 100%; height: 3px; accent-color: var(--accent); }
 .segmented button { height: 36px; border: 0; border-right: 1px solid #cbc9c1; background: #f4f2ed; color: #666860; font-size: 11px; }
 .segmented button:last-child { border-right: 0; }
 .segmented button.active { background: #363931; color: #fff; }
+.pot-finish-options { grid-template-columns: repeat(3, 1fr) 1.62fr; }
+.pair-color-target + .pot-finish-options { margin-top: 12px; }
+.steel-choice { display: flex; align-items: center; justify-content: center; gap: 5px; }
+.steel-choice::before, .steel-sample {
+  background: linear-gradient(100deg, #645f5b, #f6f5f2 26%, #807b74 49%, #e6e3df 73%, #625e58);
+}
+.steel-choice::before { content: ""; width: 15px; height: 15px; border: 1px solid #aaa69e; border-radius: 50%; }
 
 .capacity-section { padding-block: 20px; }
 .capacity-segmented { grid-template-columns: repeat(4, 1fr); }

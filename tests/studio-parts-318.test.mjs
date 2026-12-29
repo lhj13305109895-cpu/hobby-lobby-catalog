@@ -42,7 +42,40 @@ function sourceMesh(filename) {
   return { model, mesh };
 }
 
-for (const [capacity, filename] of [['1.2','pot-454.glb'], ['145','pot-145.glb']]) {
+test('318 short assembly retains the original vessel and uses the 2L plastic parts', () => {
+  const original = sourceMesh('pot-454.glb').mesh.geometry;
+  const large = sourceMesh('pot-145.glb').mesh.geometry;
+  const small = sourceMesh('pot-318-small.glb').mesh.geometry;
+  const { position, normal, uv } = small.attributes;
+  const body = new Map();
+  let plasticVertices = 0;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), h = -position.getZ(i);
+    if (h > 0.576 || y < -0.33) plasticVertices++;
+    else body.set([x,y,h].join(','), i);
+  }
+  const { position: p, normal: n, uv: t } = original.attributes;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), h = -p.getZ(i);
+    if (h >= 0.575 || y < -0.33) continue;
+    const j = body.get([x,y,h].join(','));
+    assert.ok(j !== undefined, 'unchanged small body position');
+    assert.equal(normal.getX(j), n.getX(i));
+    assert.equal(normal.getY(j), n.getY(i));
+    assert.equal(normal.getZ(j), n.getZ(i));
+    assert.equal(uv.getX(j), t.getX(i));
+    assert.equal(uv.getY(j), t.getY(i));
+  }
+  const donor = large.attributes.position;
+  let expected = 0;
+  for (let i = 0; i < donor.count; i++) {
+    if ((-donor.getZ(i) - 0.7342) * (0.2427 / 0.208) > 0.001 || donor.getX(i) > 0.30) expected++;
+  }
+  assert.equal(plasticVertices, expected);
+  assert.ok(studio.includes('/pot-318-small.glb'));
+});
+
+for (const [capacity, filename] of [['1.2','pot-318-small.glb'], ['145','pot-145.glb']]) {
   test(`318 ${capacity} has independently updateable fixture colour without altering any scan geometry`, () => {
     const { model, mesh } = sourceMesh(filename);
     const geometry = mesh.geometry;

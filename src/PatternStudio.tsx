@@ -16,6 +16,7 @@ import { createPotDirections, attachPotTurntables, setPotDirection, applyPotTurn
 import { SET_POTS, resolveSetPot, setFamily, setTargets, setIndex, makeSetCup, arrangeSet, type SetPot, type SetFamily } from "./studio-sets";
 import { CUP62, createCup62 } from "./studio-cup62";
 import { clearOrbitMomentum } from "./studio-view-controls";
+import { addSteelShader, setBrushedSteel } from "./studio-brushed-steel";
 
 type Finish = "matte" | "satin" | "gloss";
 type Capacity = keyof typeof CAPACITY_LABELS;
@@ -1338,6 +1339,8 @@ float edge = smoothstep(37.0, 43.0, button.x) * (1.0 - smoothstep(12.0, 12.6, ab
   * smoothstep(37.0, 40.0, buttonHeight) * (1.0 - smoothstep(44.0, 47.0, buttonHeight));
 gl_FragColor.rgb *= 1.0 - 0.62 * hinge - 0.16 * edge - seat * (0.045 - 0.04 * finger.x);`,
       );
+    addSteelShader(shader, material, "partIsBody",
+      "vec3(position.x, -position.z, position.y) * 1000.0", "vPartRadialViewNormal");
   };
   material.customProgramCacheKey = () => "319-matte-closed-rocker-v1";
   material.needsUpdate = true;
@@ -1472,8 +1475,14 @@ export function PotStudio() {
   const capacityPalettesRef = useRef(createCapacityPalettes(DEFAULT_BODY_COLOR, DEFAULT_LID_COLOR));
   const [bodyColor, setBodyColorState] = useState<string>(capacityPalettesRef.current[capacity].bodyColor);
   const [lidColor, setLidColorState] = useState(DEFAULT_LID_COLOR);
+  const [steelBodies, setSteelBodies] = useState<Partial<Record<Capacity, boolean>>>({});
+  const steelSelected = !isCup && Boolean(steelBodies[capacity]);
+  const selectSteel = (enabled: boolean) => {
+    if (!isCup) setSteelBodies(previous => ({ ...previous, [capacity]: enabled }));
+  };
   // Write before render/load so quick target switches cannot cross-save colours.
   const setBodyColor = (color: string) => {
+    if (steelSelected) selectSteel(false);
     setPaletteColor(capacityPalettesRef.current, capacity, "bodyColor", color);
     setBodyColorState(color);
   };
@@ -1737,7 +1746,7 @@ export function PotStudio() {
       const pairCapacities: Capacity[] = setPot ? [setPot] : single319Kind
         ? [single319Kind]
         : getPairCapacities(pairMode);
-      const modelPath = (kind: Capacity) => is322Capacity(kind) ? "/pot-322.glb" : kind === "1.2" ? "/pot-454.glb" : kind === "145" ? "/pot-145.glb" : "/pot.glb";
+      const modelPath = (kind: Capacity) => is322Capacity(kind) ? "/pot-322.glb" : kind === "1.2" ? "/pot-318-small.glb" : kind === "145" ? "/pot-145.glb" : "/pot.glb";
       try {
         const gltfs = await Promise.all(pairCapacities.map((kind) => loader.loadAsync(modelPath(kind))));
         if (disposed) return;
@@ -2317,7 +2326,7 @@ export function PotStudio() {
       const loader = new GLTFLoader();
       loader.setDRACOLoader(dracoLoader);
       loader.load(
-        is322 ? "/pot-322.glb" : isOneTwoLiter ? "/pot-454.glb" : isNewPot ? "/pot-145.glb" : "/pot.glb",
+        is322 ? "/pot-322.glb" : isOneTwoLiter ? "/pot-318-small.glb" : isNewPot ? "/pot-145.glb" : "/pot.glb",
         (gltf) => displayModel(gltf.scene),
         (event) => {
           if (event.total) setProgress(Math.round((event.loaded / event.total) * 100));
@@ -2384,6 +2393,15 @@ export function PotStudio() {
     if (!texture) return;
     applyArtworkTextureTransform(texture, settings, capacity);
   }, [settings, capacity]);
+
+  useEffect(() => {
+    // The visible 319 body shares its material with the handle, while the
+    // 318 and 322 body materials are tracked in the other collection.
+    for (const material of [...modelMaterialsRef.current, ...fixtureMaterialsRef.current]) {
+      const owner = material.userData.paletteCapacity as Capacity | undefined;
+      if (owner && owner !== "cup62") setBrushedSteel(material, Boolean(steelBodies[owner]));
+    }
+  }, [ready, steelBodies, sceneCapacity]);
 
   useEffect(() => {
     // 319 vessels use the same soft-gloss enamel in every presentation. This
@@ -3151,13 +3169,6 @@ export function PotStudio() {
 
           <section className="control-section finish-section">
             <div className="section-title"><span>03</span><h2>表面质感</h2></div>
-            <div className="segmented">
-              {(["matte", "satin", "gloss"] as Finish[]).map((item) => (
-                <button key={item} onClick={() => setFinish(item)} className={finish === item ? "active" : ""}>
-                  {{ matte: "哑光", satin: "半哑", gloss: "亮光" }[item]}
-                </button>
-              ))}
-            </div>
             {pairMode !== "none" && <div className="pair-color-target">
               <strong>单独调色 · 当前：{capacityLabel}</strong>
               <div className="segmented" aria-label="选择要调色的壶">
@@ -3170,15 +3181,25 @@ export function PotStudio() {
               </div>
               <small>以下颜色只影响选中的壶，另一只保持不变。</small>
             </div>}
+            <div className={isCup ? "segmented" : "segmented pot-finish-options"}>
+              {(["matte", "satin", "gloss"] as Finish[]).map((item) => (
+                <button key={item} onClick={() => { selectSteel(false); setFinish(item); }}
+                  className={!steelSelected && finish === item ? "active" : ""}>
+                  {{ matte: "哑光", satin: "半哑", gloss: "亮光" }[item]}
+                </button>
+              ))}
+              {!isCup && <button className={steelSelected ? "active steel-choice" : "steel-choice"}
+                aria-pressed={steelSelected} onClick={() => selectSteel(true)}>拉丝不锈钢</button>}
+            </div>
             <div className="product-color-control">
               <div>
-                <strong>{isCup ? setPot ? "两只杯子的底色" : "杯身颜色" : "壶身颜色"}</strong>
-                <small>调整图案透明区域与无图案时的{vessel}身底色</small>
+                <strong>{steelSelected ? "拉丝不锈钢壶身" : isCup ? setPot ? "两只杯子的底色" : "杯身颜色" : "壶身颜色"}</strong>
+                <small>{steelSelected ? "选择下方颜色可切回喷涂壶身" : `调整图案透明区域与无图案时的${vessel}身底色`}</small>
               </div>
-              <label className="color-picker" title="选择壶身颜色">
+              <label className="color-picker" title={steelSelected ? "选择喷涂颜色" : "选择壶身颜色"}>
                 <input type="color" value={bodyColor} onChange={(event) => setBodyColor(event.target.value)} aria-label="选择壶身颜色" />
-                <span style={{ background: bodyColor }} />
-                <output>{bodyColor.toUpperCase()}</output>
+                <span className={steelSelected ? "steel-sample" : ""} style={steelSelected ? undefined : { background: bodyColor }} />
+                <output>{steelSelected ? "银色" : bodyColor.toUpperCase()}</output>
               </label>
             </div>
             <div className="product-color-presets" aria-label="壶身常用颜色">
@@ -3191,7 +3212,7 @@ export function PotStudio() {
               ].map(([color, name]) => (
                 <button
                   key={color}
-                  className={bodyColor === color ? "active" : ""}
+                  className={!steelSelected && bodyColor === color ? "active" : ""}
                   style={{ background: color }}
                   onClick={() => setBodyColor(color)}
                   aria-label={`壶身颜色：${name}`}
@@ -3218,6 +3239,7 @@ export function PotStudio() {
                   ["#d8ded8", "雾灰"],
                   ["#b9c2ad", "浅绿"],
                   ["#343630", "深灰"],
+                  ["#29292b", "炭黑"],
                 ].map(([color, name]) => (
                   <button
                     key={color}

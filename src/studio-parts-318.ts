@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { addSteelShader } from "./studio-brushed-steel.ts";
 
 export type Capacity318 = "1.2" | "145";
 
@@ -74,6 +75,10 @@ float part318RadialDistance = length(v318PartPoint.xz - vec2(${region.center[0].
 float part318RadialAA = max(fwidth(part318RadialDistance) * 0.75, 0.00001);
 float part318Body = part318HeightMask * (1.0 - smoothstep(part318Radius - part318RadialAA, part318Radius + part318RadialAA, part318RadialDistance));
 vec4 diffuseColor = vec4(mix(u318FixtureColor, diffuse, part318Body), opacity);`);
+    const mm = capacity === "1.2" ? 108 : 171;
+    addSteelShader(shader, material, "part318Body",
+      `(v318PartPoint - vec3(${region.center[0].toFixed(6)}, 0.0, ${region.center[1]})) * ${(mm / region.top).toFixed(4)}`,
+      "normalize(mat3(modelViewMatrix) * inverse(mat3(u318MeshToModel)) * vec3(vSteelPoint.x, 0.0, vSteelPoint.z))");
   };
   material.customProgramCacheKey = () => `318-independent-part-colors-v1-${capacity}`;
   material.needsUpdate = true;
