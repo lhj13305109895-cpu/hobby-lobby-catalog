@@ -119,6 +119,7 @@ const NEW_POT_LOCKED_POLAR_ANGLE = Math.atan2(
 );
 const DEFAULT_BODY_COLOR = "#ffeec2";
 const DEFAULT_LID_COLOR = "#ffeec2";
+const CHARCOAL_LID_COLOR = "#29292b";
 const FINISH_SURFACE: Record<Finish, { roughness: number; clearcoat: number; clearcoatRoughness: number }> = {
   // A fine, molded matte finish: soft enough to avoid the white-model look,
   // while retaining broad highlights that describe the curved vessel.
@@ -1478,7 +1479,9 @@ export function PotStudio() {
   const [steelBodies, setSteelBodies] = useState<Partial<Record<Capacity, boolean>>>({});
   const steelSelected = !isCup && Boolean(steelBodies[capacity]);
   const selectSteel = (enabled: boolean) => {
-    if (!isCup) setSteelBodies(previous => ({ ...previous, [capacity]: enabled }));
+    if (isCup || enabled === steelSelected) return;
+    if (enabled) setLidColor(CHARCOAL_LID_COLOR);
+    setSteelBodies(previous => ({ ...previous, [capacity]: enabled }));
   };
   // Write before render/load so quick target switches cannot cross-save colours.
   const setBodyColor = (color: string) => {
@@ -3239,7 +3242,7 @@ export function PotStudio() {
                   ["#d8ded8", "雾灰"],
                   ["#b9c2ad", "浅绿"],
                   ["#343630", "深灰"],
-                  ["#29292b", "炭黑"],
+                  [CHARCOAL_LID_COLOR, "炭黑"],
                 ].map(([color, name]) => (
                   <button
                     key={color}
