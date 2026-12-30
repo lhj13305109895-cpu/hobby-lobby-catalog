@@ -11,7 +11,7 @@ test('original pot bodies and plastic fixtures default to RGB 255, 238, 194', ()
   assert.equal(lid, '#ffeec2');
   assert.deepEqual(body.slice(1).match(/../g).map(channel => parseInt(channel, 16)), [255, 238, 194]);
   assert.ok(studio.includes('useState<string>(capacityPalettesRef.current[capacity].bodyColor)'), 'Direct URLs use the new body default');
-  assert.ok(studio.includes('useState(DEFAULT_LID_COLOR)'), 'Direct URLs use the new plastic default');
+  assert.ok(studio.includes('useState<string>(capacityPalettesRef.current[capacity].lidColor)'), 'Direct URLs use the new plastic default');
   assert.ok(studio.includes('createCapacityPalettes(DEFAULT_BODY_COLOR, DEFAULT_LID_COLOR)'), 'Every unsaved product starts at the supplied defaults');
   assert.ok(studio.includes('setBodyColorState(nextPalette.bodyColor)'), 'Switching restores this product palette');
   assert.ok(studio.includes('setLidColorState(nextPalette.lidColor)'));

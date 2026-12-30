@@ -6,7 +6,7 @@ import { STUDIO_CAPACITIES, createCapacityPalettes, setPaletteColor, getPairCapa
 
 test('the single cup and set cups start with the same beige as the pots and stay independently editable', () => {
   const palettes = createCapacityPalettes('#ffeec2', '#ffeec2');
-  assert.equal(new Set(Object.values(palettes)).size, 7);
+  assert.equal(new Set(Object.values(palettes)).size, 8);
   for (const capacity of STUDIO_CAPACITIES) assert.deepEqual(palettes[capacity], {bodyColor:'#ffeec2',lidColor:'#ffeec2'});
   setPaletteColor(palettes, 'cup62', 'bodyColor', '#ffffff');
   for (const pot of [...getPairCapacities('318'), ...getPairCapacities('319')]) {

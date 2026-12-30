@@ -244,3 +244,19 @@ input[type="range"] { width: 100%; height: 3px; accent-color: var(--accent); }
   .set-studio .control-section { padding-block: 16px; }
   .set-studio .section-title { margin-bottom: 12px; }
 }
+
+.tall-plastics .trim-mode { grid-template-columns: 1fr 1fr; margin-top: 12px; }
+.tall-plastics .trim-parts { grid-template-columns: repeat(4, 1fr); margin-top: 8px; }
+.trim-parts button { padding: 0; display: flex; justify-content: center; align-items: center; gap: 4px; }
+.trim-parts i { width: 11px; height: 11px; border: 1px solid #aaa; border-radius: 50%; }
+.trim-reference { border: 1px solid var(--line); border-radius: 5px; background: #f4f2ed; padding: 6px 11px; font-size: 11px; color: var(--accent-dark); }
+.trim-picker { display: flex; align-items: center; justify-content: space-between; margin: 12px 0; font-size: 12px; }
+.tall-plastics .product-color-presets { gap: 6px; justify-content: space-between; }
+
+.plaid-proof { margin: 15px 0; }
+.plaid-proof strong { display:block; font-size:12px; margin-bottom:8px; }
+.plaid-proof small { display:block; font-size:10px; margin-top:6px; color:var(--muted); }
+.studio-shell:has(.tall-plastics) .color-picker { position: relative; }
+@media (min-width: 921px) {
+  .studio-shell:has(.tall-plastics) .control-panel { position: relative; height: calc(100dvh - 88px); overflow-y: auto; }
+}

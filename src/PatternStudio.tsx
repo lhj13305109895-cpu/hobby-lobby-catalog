@@ -14,6 +14,7 @@ import { configure318PartColors, update318FixtureColor, is318Capacity } from "./
 import { createCapacityPalettes, setPaletteColor, tagPaletteMaterial, getMaterialPalette, getPairCapacities, CAPACITY_LABELS } from "./studio-palettes";
 import { createPotDirections, attachPotTurntables, setPotDirection, applyPotTurnDrag, directionIndexForObject, type PotTurntable, type PotTurnStart } from "./studio-pot-directions";
 import { SET_POTS, resolveSetPot, setFamily, setTargets, setIndex, makeSetCup, arrangeSet, type SetPot, type SetFamily } from "./studio-sets";
+import { PLAID_LOOKS, findPlaid, setPlaidProof, type PlaidProof, type PlaidLook } from "./studio-plaid";
 import { CUP62, createCup62 } from "./studio-cup62";
 import { clearOrbitMomentum } from "./studio-view-controls";
 import { addSteelShader, setBrushedSteel } from "./studio-brushed-steel";
@@ -60,6 +61,24 @@ const INITIAL_SETTINGS: TextureSettings = {
   offsetY: 0,
   rotation: 0,
 };
+
+const TALL = {
+  wrapWidth: 358.5,
+  height: 286.3,
+  bodyName: "BODY_PRINT_358_5x286_3",
+  path: "/pot-tall.glb",
+} as const;
+
+const TALL_PARTS = { lid: "旋盖", spout: "壶嘴外圈", handle: "把手", foot: "底圈" } as const;
+type TallPart = keyof typeof TALL_PARTS;
+type TallTrim = Record<Exclude<TallPart, "lid">, string>;
+const TALL_TRIM_MESHES: Record<string, keyof TallTrim> = {
+  COLLAR_PourSpout: "spout", HANDLE_SoftSquare: "handle", FOOT_Ring: "foot",
+};
+const TALL_SWATCHES = [
+  ["#ffffff", "纯白"], ["#ffeec2", "奶油白"], ["#d7a74f", "金杏"], ["#754239", "栗棕"],
+  ["#762936", "酒红"], ["#486b6b", "松绿"], ["#b6b18f", "橄榄"], ["#29292b", "炭黑"],
+] as const;
 
 const WRAP_WIDTH_MM = 365.99;
 const STANDARD_WRAP_HEIGHT_MM = 183;
@@ -133,6 +152,7 @@ const FINISH_SURFACE: Record<Finish, { roughness: number; clearcoat: number; cle
 const MATTE_PLASTIC_SURFACE = { roughness: 0.72, clearcoat: 0, clearcoatRoughness: 0.8 };
 
 type CapacityArtwork = {
+  plaid?: PlaidProof;
   texture: THREE.Texture;
   preview: string;
   name: string;
@@ -140,6 +160,7 @@ type CapacityArtwork = {
 };
 
 function maximumPrintHeightForCapacity(capacity: Capacity) {
+  if (capacity === "tall") return TALL.height;
   if (capacity === "cup62") return CUP62.maxPrintHeight;
   if (is322Capacity(capacity)) return get322BodyHeightMm(capacity);
   if (capacity === "2.0") return TWO_LITER_WRAP_HEIGHT_MM;
@@ -150,7 +171,10 @@ function maximumPrintHeightForCapacity(capacity: Capacity) {
 
 function inferArtworkPrintHeight(capacity: Capacity, width: number, height: number) {
   if (is322Capacity(capacity)) return infer322ArtworkPrintHeight(width, height, get322BodyHeightMm(capacity));
-  const printWidth = capacity === "cup62" ? CUP62.wrapWidth : capacity === "145" ? NEW_POT_WRAP_WIDTH_MM : WRAP_WIDTH_MM;
+  // Both pixel dimensions may have been rounded during raster export.
+  // Snap a full wrap within one pixel so it never leaves a hairline at the top.
+  if (capacity === "tall" && width > 0 && Math.abs(height - width * TALL.height / TALL.wrapWidth) < 1) return TALL.height;
+  const printWidth = capacity === "tall" ? TALL.wrapWidth : capacity === "cup62" ? CUP62.wrapWidth : capacity === "145" ? NEW_POT_WRAP_WIDTH_MM : WRAP_WIDTH_MM;
   const maximumHeight = maximumPrintHeightForCapacity(capacity);
   return THREE.MathUtils.clamp(
     Math.round((printWidth * height / width) * 10) / 10,
@@ -168,13 +192,13 @@ function applyArtworkTextureTransform(texture: THREE.Texture, settings: TextureS
   // On 319 1.6L, sample at the centre of the first pixel inside the edge.
   // This skips a translucent outer pixel without the larger three-pixel trim.
   const edgeInsetPixels = capacity === "1.6" ? 1.5 : 3;
-  const horizontalInset = capacity !== "cup62" && !is322Capacity(capacity) && image?.width
+  const horizontalInset = capacity !== "tall" && capacity !== "cup62" && !is322Capacity(capacity) && image?.width
     ? Math.min(0.01, edgeInsetPixels / image.width)
     : 0;
   texture.wrapS = THREE.RepeatWrapping;
   // Both 318 bands have a visible upper edge. Do not blend bottom-row
   // colours into their transparent top row when filtering at v=1.
-  texture.wrapT = capacity === "cup62" || is322Capacity(capacity) || capacity === "1.2" || capacity === "145"
+  texture.wrapT = capacity === "tall" || capacity === "cup62" || is322Capacity(capacity) || capacity === "1.2" || capacity === "145"
     ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   texture.repeat.set(
     settings.scaleX * (1 - horizontalInset * 2),
@@ -1400,7 +1424,7 @@ export function PotStudio() {
   const initialCapacity = setPot ?? query.get("capacity");
   const family = setPot && setFamily(setPot);
   const [capacity, setCapacity] = useState<Capacity>(
-    initialCapacity === "cup62" || initialCapacity === "2.0" || initialCapacity === "145" || initialCapacity === "1.2" || is322Capacity(initialCapacity) ? initialCapacity : "1.6",
+    initialCapacity === "tall" || initialCapacity === "cup62" || initialCapacity === "2.0" || initialCapacity === "145" || initialCapacity === "1.2" || is322Capacity(initialCapacity) ? initialCapacity : "1.6",
   );
   const [pairMode, setPairMode] = useState<PairMode>("none");
   const isTwoLiter = capacity === "2.0";
@@ -1410,8 +1434,10 @@ export function PotStudio() {
   const body322HeightMm = get322BodyHeightMm(capacity);
   const isCup = capacity === "cup62";
   const vessel = isCup ? "杯" : "壶";
-  const directPrint = isCup || is322;
-  const directBodyName = isCup ? CUP62.bodyName : "BODY_PRINT_364_11x151";
+  const isTall = capacity === "tall";
+  const separateFixtures = is322 || isTall;
+  const directPrint = isCup || separateFixtures;
+  const directBodyName = isTall ? TALL.bodyName : isCup ? CUP62.bodyName : "BODY_PRINT_364_11x151";
   const isStandaloneModel = isNewPot || isOneTwoLiter || directPrint;
   const [newPotPrintHeightMm, setNewPotPrintHeightMm] = useState(
     maximumPrintHeightForCapacity(capacity),
@@ -1421,16 +1447,17 @@ export function PotStudio() {
     "1.6": Array(4).fill(STANDARD_WRAP_HEIGHT_MM),
     "2.0": Array(4).fill(TWO_LITER_WRAP_HEIGHT_MM),
     "1.2": Array(4).fill(POT_12_WRAP_HEIGHT_MM),
+    tall: Array(4).fill(TALL.height),
     cup62: Array(4).fill(CUP62.maxPrintHeight),
     "145": Array(4).fill(NEW_POT_WRAP_HEIGHT_MM),
     "322": Array(4).fill(POT_322_BODY_HEIGHT_MM),
     "322-1.0": Array(4).fill(POT_322_VARIANTS["322-1.0"].bodyHeightMm),
   });
-  const wrapWidthMm = isCup ? CUP62.wrapWidth : is322 ? POT_322_WRAP_WIDTH_MM : isOneTwoLiter ? POT_12_WRAP_WIDTH_MM : isNewPot ? NEW_POT_WRAP_WIDTH_MM : WRAP_WIDTH_MM;
+  const wrapWidthMm = isTall ? TALL.wrapWidth : isCup ? CUP62.wrapWidth : is322 ? POT_322_WRAP_WIDTH_MM : isOneTwoLiter ? POT_12_WRAP_WIDTH_MM : isNewPot ? NEW_POT_WRAP_WIDTH_MM : WRAP_WIDTH_MM;
   const wrapHeightMm = isOneTwoLiter
     ? POT_12_WRAP_HEIGHT_MM
     : directPrint || isNewPot ? newPotPrintHeightMm : isTwoLiter ? TWO_LITER_WRAP_HEIGHT_MM : STANDARD_WRAP_HEIGHT_MM;
-  const templateHeightMm = is322 ? body322HeightMm : isCup ? CUP62.maxPrintHeight : isNewPot ? NEW_POT_WRAP_HEIGHT_MM : wrapHeightMm;
+  const templateHeightMm = is322 ? body322HeightMm : isTall ? TALL.height : isCup ? CUP62.maxPrintHeight : isNewPot ? NEW_POT_WRAP_HEIGHT_MM : wrapHeightMm;
   const capacityLabel = CAPACITY_LABELS[capacity];
   const displayLabel = setPot ? CAPACITY_LABELS[setPot] + " 套装" : pairMode === "none" ? capacityLabel : `${pairMode} 一大一小`;
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -1467,15 +1494,30 @@ export function PotStudio() {
     "1.6": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
     "2.0": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
     "1.2": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
+    tall: Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
     cup62: Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
     "145": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
     "322": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
     "322-1.0": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
   });
   const [finish, setFinish] = useState<Finish>(!setPot && (capacity === "1.6" || capacity === "2.0") ? "gloss" : "matte");
-  const capacityPalettesRef = useRef(createCapacityPalettes(DEFAULT_BODY_COLOR, DEFAULT_LID_COLOR));
+  const capacityPalettesRef = useRef({
+    ...createCapacityPalettes(DEFAULT_BODY_COLOR, DEFAULT_LID_COLOR),
+    tall: { bodyColor: "#ffffff", lidColor: CHARCOAL_LID_COLOR },
+  });
   const [bodyColor, setBodyColorState] = useState<string>(capacityPalettesRef.current[capacity].bodyColor);
-  const [lidColor, setLidColorState] = useState(DEFAULT_LID_COLOR);
+  const [lidColor, setLidColorState] = useState<string>(capacityPalettesRef.current[capacity].lidColor);
+  const activeArt = capacityArtworksRef.current[capacity]?.[activePotIndex];
+  const plaidLook = activeArt?.plaid?.look;
+  const [, setPlaidRevision] = useState(0);
+  const changePlaidLook = (look: PlaidLook) => {
+    if (!activeArt?.plaid || look === plaidLook) return;
+    setPlaidProof(activeArt.texture, activeArt.plaid, look);
+    setPlaidRevision(revision => revision + 1);
+  };
+  const [tallTrim, setTallTrim] = useState<TallTrim | null>(null);
+  const [tallPart, setTallPart] = useState<TallPart>("lid");
+  const trimColor = tallTrim && tallPart !== "lid" ? tallTrim[tallPart] : lidColor;
   const [steelBodies, setSteelBodies] = useState<Partial<Record<Capacity, boolean>>>({});
   const steelSelected = !isCup && Boolean(steelBodies[capacity]);
   const selectSteel = (enabled: boolean) => {
@@ -1497,6 +1539,10 @@ export function PotStudio() {
   const [draggingPotIndex, setDraggingPotIndex] = useState<number | null>(null);
   const potDirectionsRef = useRef(createPotDirections());
   const potTurntablesRef = useRef<PotTurntable[]>([]);
+  const changeTrimColor = (color: string) => {
+    if (!tallTrim || tallPart === "lid") setLidColor(color);
+    else setTallTrim({ ...tallTrim, [tallPart]: color });
+  };
   const [rotationTargetIndex, setRotationTargetIndex] = useState(0);
   const [, setDirectionRevision] = useState(0);
   const setPart = setIndex(capacity, activePotIndex);
@@ -1505,7 +1551,8 @@ export function PotStudio() {
   // The same frontal view applies to a single 319 pot as well as its rows.
   const sceneCapacity = setPot ?? capacity;
   const is319Row = sceneCapacity === "1.6" || sceneCapacity === "2.0";
-  const sceneHeight = setPot ? newPotPrintHeightsRef.current[setPot][0] : newPotPrintHeightMm;
+  // Only shader uniforms change when adjusting the tall pot artwork.
+  const sceneHeight = isTall ? TALL.height : setPot ? newPotPrintHeightsRef.current[setPot][0] : newPotPrintHeightMm;
   const rotationTargets = setPot ? setTargets(setPot) : pairMode !== "none"
     ? getPairCapacities(pairMode).map(kind => ({ capacity: kind, slot: 0 }))
     : Array.from({ length: groupCount }, (_, slot) => ({ capacity, slot }));
@@ -1526,6 +1573,9 @@ export function PotStudio() {
   rotatePotRef.current = rotatePot;
   const rotationTargetIndexRef = useRef(selectedRotationIndex);
   rotationTargetIndexRef.current = selectedRotationIndex;
+
+  const needsFrame = useRef(true);
+  useEffect(() => { needsFrame.current = true; });
 
   const resetView = useCallback(() => {
     const camera = cameraRef.current;
@@ -1601,7 +1651,7 @@ export function PotStudio() {
     scene.background = new THREE.Color(0xf8f8f6);
 
     // A narrower field of view keeps the short cup's lip and liner in view.
-    const camera = new THREE.PerspectiveCamera(setPot ? 21 : isCup ? 18 : 34, 1, 0.01, 100);
+    const camera = new THREE.PerspectiveCamera(setPot ? 21 : isTall ? 12 : isCup ? 18 : 34, 1, 0.01, 100);
     if (setPot || pairMode !== "none" || is319Row) camera.position.copy(PAIR_CAMERA_POSITION);
     else if (isNewPot) camera.position.copy(NEW_POT_CAMERA_POSITION);
     else if (isOneTwoLiter || directPrint) camera.position.copy(POT_12_CAMERA_POSITION);
@@ -1616,7 +1666,7 @@ export function PotStudio() {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     // Keep the cream matte product softly exposed against the clean studio background.
     renderer.toneMappingExposure = 0.9;
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = !isTall;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.setAttribute("aria-label", "可旋转的壶体 3D 预览");
     viewport.appendChild(renderer.domElement);
@@ -1625,7 +1675,7 @@ export function PotStudio() {
     // A neutral studio environment is visible only in material reflections.
     // It adds the broad, soft highlight roll-off of a photographed product.
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const studioEnvironment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    const studioEnvironment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: isTall ? 64 : 256 });
     if (studioEnvironment) scene.environment = studioEnvironment.texture;
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -1641,7 +1691,7 @@ export function PotStudio() {
     controls.minPolarAngle = lockedPolarAngle;
     controls.maxPolarAngle = lockedPolarAngle;
     controls.minDistance = 2.2;
-    controls.maxDistance = setPot || pairMode !== "none" || groupCount > 1 ? 30 : isCup ? 22 : isTwoLiter ? 9 : 11.5;
+    controls.maxDistance = isTall ? 48 : setPot || pairMode !== "none" || groupCount > 1 ? 30 : isCup ? 22 : isTwoLiter ? 9 : 11.5;
     if (setPot || pairMode !== "none" || is319Row) controls.target.copy(PAIR_CAMERA_TARGET);
     else if (isNewPot) controls.target.copy(NEW_POT_CAMERA_TARGET);
     else if (isOneTwoLiter || directPrint) controls.target.copy(POT_12_CAMERA_TARGET);
@@ -2068,7 +2118,7 @@ export function PotStudio() {
           // Artwork is colour-calibrated and intentionally independent from
           // scene lighting, so every rotation keeps the same source colours.
           printMaterial.toneMapped = false;
-          const initialFixtureSurface = is322 ? MATTE_PLASTIC_SURFACE : initialSurface;
+          const initialFixtureSurface = separateFixtures ? MATTE_PLASTIC_SURFACE : initialSurface;
           const fixtureMaterial = new THREE.MeshPhysicalMaterial({
             color: 0xffffff,
             // 322 has separate plastic geometry. The shared 319 shell starts
@@ -2087,7 +2137,8 @@ export function PotStudio() {
           });
           tagPaletteMaterial(bodyMaterial, capacity);
           tagPaletteMaterial(fixtureMaterial, capacity);
-          if (is322) configure322FixtureColor(fixtureMaterial, lidColor);
+          if (separateFixtures) configure322FixtureColor(fixtureMaterial, lidColor);
+          const trimMaterials: THREE.MeshPhysicalMaterial[] = [];
           let bodyFound = isStandaloneModel && !directPrint;
           const printSources: THREE.Mesh[] = [];
           const newPotSources: THREE.Mesh[] = [];
@@ -2102,14 +2153,30 @@ export function PotStudio() {
               ? child.name === directBodyName
               : !isStandaloneModel && child.name === "BODY_PRINT_365_99x183";
             if (isPrintSurface) {
+              if (isTall) {
+                // glTF UVs start at the top. The direct-print shader uses height
+                // from the bottom, with flipY enabled on uploaded images.
+                const uv = child.geometry.getAttribute("uv");
+                for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
+                uv.needsUpdate = true;
+              }
               child.material = bodyMaterial;
               child.renderOrder = 1;
               bodyFound = true;
               materials.push(bodyMaterial);
               printSources.push(child);
+            } else if (isTall && child.name === "BODY_EndRolls") {
+              child.material = bodyMaterial;
+            } else if (isTall && TALL_TRIM_MESHES[child.name]) {
+              const trim = fixtureMaterial.clone();
+              trim.userData.tallPart = TALL_TRIM_MESHES[child.name];
+              child.material = trim;
+              trimMaterials.push(trim);
+            } else if (isTall && (child.name === "LINER_Vessel" || child.name === "CAP_Seal")) {
+              return; // The metal liner and seal keep their original materials.
             } else if (isCup) {
               return; // Keep the unprinted metal rim and liner.
-            } else if (isStandaloneModel && !is322) {
+            } else if (isStandaloneModel && !separateFixtures) {
               child.material = bodyMaterial;
               child.receiveShadow = false;
               newPotSources.push(child);
@@ -2234,7 +2301,8 @@ export function PotStudio() {
           // compact, evenly spaced sales-row composition shown in the reference.
           const spacing = isOneTwoLiter
             ? productSize.y * groupScale * 1.16
-            : productSize.x * groupScale * 1.06;
+            // Two tall-pot handles can face one another in a row.
+            : productSize.x * groupScale * (isTall ? 1.22 : 1.06);
 
           for (let slot = 0; slot < groupCount; slot += 1) {
             const root = slot === 0 ? productRoot : productRoot.clone(true);
@@ -2270,7 +2338,7 @@ export function PotStudio() {
               if (directPrint && slotMaterial instanceof THREE.MeshPhysicalMaterial) {
                 // The only visible vessel skin is the supplied model itself.
                 slotMaterial.polygonOffset = false;
-                configure322BodyPrint(slotMaterial, newPotPrintHeightsRef.current[capacity][slot], maximumPrintHeightForCapacity(capacity));
+                configure322BodyPrint(slotMaterial, newPotPrintHeightsRef.current[capacity][slot], maximumPrintHeightForCapacity(capacity), isTall);
                 materials.push(slotMaterial);
               }
               if (isNewPot) {
@@ -2310,9 +2378,9 @@ export function PotStudio() {
           modelMaterialsRef.current = materials;
           printMaterialsRef.current = groupedPrintMaterials;
           printSurfacesRef.current = groupedPrintSurfaces;
-          fixtureMaterialsRef.current = isStandaloneModel && !is322
+          fixtureMaterialsRef.current = isStandaloneModel && !separateFixtures
             ? []
-            : [fixtureMaterial, ...(seamCover ? [seamCover.material] : [])];
+            : [fixtureMaterial, ...trimMaterials, ...(seamCover ? [seamCover.material] : [])];
           fixturePartUniformsRef.current = fixturePartUniforms ? [fixturePartUniforms] : [];
           modelRef.current = displayGroup;
           scene.add(displayGroup);
@@ -2322,14 +2390,18 @@ export function PotStudio() {
         queueMicrotask(() => { if (!disposed) displayModel(createCup62()); });
         return;
       }
-      const { DRACOLoader } = await import("three/examples/jsm/loaders/DRACOLoader.js");
-      if (disposed) return;
-      dracoLoader = new DRACOLoader();
-      dracoLoader.setDecoderPath("/");
       const loader = new GLTFLoader();
-      loader.setDRACOLoader(dracoLoader);
+      // The procedural GLB is uncompressed, including in the offline viewer.
+      if (!isTall) {
+        const { DRACOLoader } = await import("three/examples/jsm/loaders/DRACOLoader.js");
+        if (disposed) return;
+        const decoder = new DRACOLoader();
+        decoder.setDecoderPath("/");
+        loader.setDRACOLoader(decoder);
+        dracoLoader = decoder;
+      }
       loader.load(
-        is322 ? "/pot-322.glb" : isOneTwoLiter ? "/pot-318-small.glb" : isNewPot ? "/pot-145.glb" : "/pot.glb",
+        isTall ? TALL.path : is322 ? "/pot-322.glb" : isOneTwoLiter ? "/pot-318-small.glb" : isNewPot ? "/pot-145.glb" : "/pot.glb",
         (gltf) => displayModel(gltf.scene),
         (event) => {
           if (event.total) setProgress(Math.round((event.loaded / event.total) * 100));
@@ -2350,15 +2422,22 @@ export function PotStudio() {
       camera.aspect = Math.max(clientWidth, 1) / Math.max(clientHeight, 1);
       camera.updateProjectionMatrix();
       renderer.setSize(clientWidth, clientHeight, false);
+      needsFrame.current = true;
     };
     const observer = new ResizeObserver(resize);
     observer.observe(viewport);
     resize();
 
+    // Preserve damping, zoom and independent turntables while avoiding an
+    // idle WebGL redraw of the whole product and its large print texture.
+    const invalidate = () => { needsFrame.current = true; };
+    controls.addEventListener("change", invalidate);
     let frame = 0;
     const animate = () => {
       frame = requestAnimationFrame(animate);
       controls.update();
+      if (isTall && !needsFrame.current) return;
+      needsFrame.current = false;
       renderer.render(scene, camera);
     };
     animate();
@@ -2378,6 +2457,7 @@ export function PotStudio() {
       canvas.removeEventListener("pointermove", movePotTurn);
       canvas.removeEventListener("pointerup", endPotTurn);
       canvas.removeEventListener("pointercancel", endPotTurn);
+      controls.removeEventListener("change", invalidate);
       controls.dispose();
       dracoLoader?.dispose();
       studioEnvironment?.texture.dispose();
@@ -2433,12 +2513,14 @@ export function PotStudio() {
     });
     const fixtureSurface = fixturePartUniformsRef.current.length
       ? FINISH_SURFACE.gloss
-      : (capacity === "1.6" || capacity === "2.0" || is322)
+      : (capacity === "1.6" || capacity === "2.0" || is322 || isTall)
         ? MATTE_PLASTIC_SURFACE
         : FINISH_SURFACE[finish];
     fixtureMaterialsRef.current.forEach((material) => {
       const palette = getMaterialPalette(material, capacityPalettesRef.current, capacity);
-      material.color.set(material.userData.directFixtureColor ? palette.lidColor : 0xffffff);
+      const part = material.userData.tallPart as keyof TallTrim | undefined;
+      if (part && tallTrim) material.color.set(tallTrim[part]);
+      else material.color.set(material.userData.directFixtureColor ? palette.lidColor : 0xffffff);
       if (material instanceof THREE.MeshPhysicalMaterial) {
         material.roughness = fixtureSurface.roughness;
         material.clearcoat = fixtureSurface.clearcoat;
@@ -2446,7 +2528,7 @@ export function PotStudio() {
       }
       material.needsUpdate = true;
     });
-  }, [bodyColor, lidColor, finish, capacity, ready]);
+  }, [bodyColor, lidColor, finish, capacity, ready, tallTrim]);
 
   const changeCapacity = (nextCapacity: Capacity, force = false, nextSlot = 0, nextSet: SetPot | null = null) => {
     const withinSet = !!nextSet && nextSet === setPot;
@@ -2456,7 +2538,7 @@ export function PotStudio() {
       setPairMode("none");
       force = true;
     }
-    if (nextCapacity === "cup62" && pairMode !== "none") {
+    if ((nextCapacity === "cup62" || nextCapacity === "tall") && pairMode !== "none") {
       setPairMode("none");
       setGroupCount(1);
       force = true;
@@ -2475,7 +2557,7 @@ export function PotStudio() {
     uploadedTextureRef.current = nextArtwork?.texture ?? null;
     uploadedAspectRatioRef.current = nextArtwork?.aspectRatio ?? null;
     if (nextArtwork) {
-      nextArtwork.texture.flipY = nextCapacity === "cup62" || nextCapacity === "145" || nextCapacity === "1.2" || is322Capacity(nextCapacity);
+      nextArtwork.texture.flipY = nextCapacity === "tall" || nextCapacity === "cup62" || nextCapacity === "145" || nextCapacity === "1.2" || is322Capacity(nextCapacity);
       nextArtwork.texture.needsUpdate = true;
     }
     setTextureName(nextArtwork?.name ?? "");
@@ -2571,9 +2653,9 @@ export function PotStudio() {
     const nextHeight = THREE.MathUtils.clamp(value || 1, 1, maximumPrintHeightForCapacity(capacity));
     newPotPrintHeightsRef.current[capacity][activePotIndex] = nextHeight;
     setNewPotPrintHeightMm(nextHeight);
-    if (setPot && isCup) {
-      const material = printMaterialsRef.current[setPart];
-      if (material instanceof THREE.MeshPhysicalMaterial) configure322BodyPrint(material, nextHeight, CUP62.maxPrintHeight);
+    if (isTall || (setPot && isCup)) {
+      const material = printMaterialsRef.current[isTall ? activePotIndex : setPart];
+      if (material instanceof THREE.MeshPhysicalMaterial) configure322BodyPrint(material, nextHeight, maximumPrintHeightForCapacity(capacity), isTall);
     }
   };
 
@@ -2602,7 +2684,7 @@ export function PotStudio() {
     }
     const targetCapacity = requestedCapacity;
     const targetPotIndex = requestedPotIndex;
-    const targetDirectPrint = targetCapacity === "cup62" || is322Capacity(targetCapacity);
+    const targetDirectPrint = targetCapacity === "tall" || targetCapacity === "cup62" || is322Capacity(targetCapacity);
     const targetIsStandalone = targetCapacity === "145" || targetCapacity === "1.2" || targetDirectPrint;
     const targetDisplayIndex = setPot ? setIndex(targetCapacity, targetPotIndex) : pairMode === "319"
       ? (targetCapacity === "2.0" ? 1 : 0)
@@ -2628,11 +2710,13 @@ export function PotStudio() {
       // Existing Blender-authored UVs use glTF orientation; the new pot uses
       // runtime cylindrical UVs and therefore needs the normal image flip.
       texture.flipY = targetIsStandalone;
-      texture.anisotropy = rendererRef.current?.capabilities.getMaxAnisotropy() ?? 1;
+      const maxAnisotropy = rendererRef.current?.capabilities.getMaxAnisotropy() ?? 1;
+      texture.anisotropy = targetCapacity === "tall" ? Math.min(maxAnisotropy, 4) : maxAnisotropy;
       applyArtworkTextureTransform(texture, targetSettings, targetCapacity);
       const image = texture.image as { width?: number; height?: number };
       const aspectRatio = image.width && image.height ? image.width / image.height : null;
-      targetArtworks[targetPotIndex] = { texture, preview: url, name: file.name, aspectRatio };
+      const plaid = artworkFile.type === "image/png" ? findPlaid(texture) : undefined;
+      targetArtworks[targetPotIndex] = { texture, plaid, preview: url, name: file.name, aspectRatio };
       if (targetCapacity !== "1.2" && image.width && image.height) {
         const inferredHeight = inferArtworkPrintHeight(
           targetCapacity,
@@ -2642,6 +2726,8 @@ export function PotStudio() {
         newPotPrintHeightsRef.current[targetCapacity][targetPotIndex] = inferredHeight;
         if (activeCapacityRef.current === targetCapacity && activePotIndexRef.current === targetPotIndex) {
           setNewPotPrintHeightMm(inferredHeight);
+        } else if (targetCapacity === "tall") {
+          setDirectionRevision(revision => revision + 1);
         } else if (!setPot || targetCapacity !== "cup62") {
           setArtworkGeometryRevision((revision) => revision + 1);
         }
@@ -2654,9 +2740,10 @@ export function PotStudio() {
         activeMaterial.map = texture;
         if (!targetDirectPrint) activeMaterial.color.set(0xffffff);
         if (targetDirectPrint && activeMaterial instanceof THREE.MeshPhysicalMaterial) {
-          configure322BodyPrint(activeMaterial, newPotPrintHeightsRef.current[targetCapacity][targetPotIndex], maximumPrintHeightForCapacity(targetCapacity));
+          configure322BodyPrint(activeMaterial, newPotPrintHeightsRef.current[targetCapacity][targetPotIndex], maximumPrintHeightForCapacity(targetCapacity), targetCapacity === "tall");
         }
         activeMaterial.needsUpdate = true;
+        needsFrame.current = true;
       }
       const activeSurface = activeMaterial ? printSurfacesRef.current[targetDisplayIndex] : undefined;
       if (activeSurface) activeSurface.visible = true;
@@ -2782,6 +2869,7 @@ export function PotStudio() {
     if (!context) return;
 
     const downloadOutput = () => {
+      needsFrame.current = true;
       outputCanvas.toBlob((blob) => {
         if (!blob) return;
         const url = URL.createObjectURL(blob);
@@ -2879,6 +2967,13 @@ export function PotStudio() {
   };
 
   const downloadTemplate = () => {
+    if (isTall) {
+      const link = document.createElement("a");
+      link.href = "/pot-tall-template.svg";
+      link.download = "直身高壶-358.5x286.3mm.svg";
+      link.click();
+      return;
+    }
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(wrapWidthMm * 4);
     canvas.height = Math.round(templateHeightMm * 4);
@@ -2985,7 +3080,10 @@ export function PotStudio() {
               <button className={`model-322-button ${sceneCapacity === "322-1.0" ? "active" : ""}`} onClick={() => chooseModel("322-1.0")}>
                 <strong>322 1.0L</strong><small>364.11 × 119 mm</small>
               </button>
-              <button className={`cup62-button ${isCup && !setPot ? "active" : ""}`} aria-pressed={isCup && !setPot} onClick={() => chooseModel("cup62")}>
+              <button className={`model-322-button ${isTall ? "active" : ""}`} aria-pressed={isTall} onClick={() => chooseModel("tall")}>
+                <strong>{CAPACITY_LABELS.tall}</strong><small>{TALL.wrapWidth} × {TALL.height} mm</small>
+              </button>
+              <button className={`model-322-button ${isCup && !setPot ? "active" : ""}`} aria-pressed={isCup && !setPot} onClick={() => chooseModel("cup62")}>
                 <strong>{CAPACITY_LABELS.cup62}</strong><small>{CUP62.wrapWidth} × {CUP62.maxPrintHeight} mm</small>
               </button>
             </div>
@@ -3145,6 +3243,19 @@ export function PotStudio() {
                 )} <em>mm</em></strong>}
               </div>
             </div>
+            {plaidLook && (
+              <div className="plaid-proof">
+                <strong>双鹿格纹配色</strong>
+                <div className="segmented" role="group" aria-label="双鹿格纹配色">
+                  {(Object.keys(PLAID_LOOKS) as PlaidLook[]).map(look => (
+                    <button key={look} className={plaidLook === look ? "active" : ""}
+                      aria-pressed={plaidLook === look} onClick={() => changePlaidLook(look)}>{PLAID_LOOKS[look]}</button>
+                  ))}
+                </div>
+                <small>{plaidLook === "alpha" ? "格纹保留原稿约 76% 的不透明度，白壶上会偏浅。" : "仅模拟格纹改为实色后的效果。印深色需同步修改印刷稿。"}</small>
+              </div>
+            )}
+            {isTall && <p className="dimension-note">满版 {TALL.wrapWidth} × {TALL.height} mm · 把手处接缝<br />按比例计算并底部对齐 · 顶部留白 {formatMillimetres(Math.max(0, TALL.height - newPotPrintHeightMm))} mm</p>}
             {isCup && <p className="dimension-note">杯口 Φ{CUP62.rimDiameter} mm · 杯高 {CUP62.height} mm · 最大印刷 {CUP62.wrapWidth} × {CUP62.maxPrintHeight} mm<br />底部留白 {CUP62.printBottom} mm · 顶部留白 {formatMillimetres(CUP62.height - CUP62.printBottom - newPotPrintHeightMm)} mm</p>}
             {isNewPot && <p className="dimension-note">壶身 Φ145 × 171 mm · 最大打印高度 145 mm · 当前图案 {newPotPrintHeightMm} mm</p>}
             {is322 && <p className="dimension-note">壶身 Φ{POT_322_DIAMETER_MM.toFixed(2)} × {body322HeightMm} mm · 最大印刷 364.11 × {body322HeightMm} mm<br />按原图比例计算高度，底部对齐 · 顶部留白 {formatMillimetres(Math.max(0, body322HeightMm - newPotPrintHeightMm))} mm</p>}
@@ -3223,7 +3334,42 @@ export function PotStudio() {
                 />
               ))}
             </div>
-              {!isCup && <>
+            {isTall && <div className="tall-plastics">
+              <div className="product-color-control">
+                <strong>塑料件颜色</strong>
+                <button className="trim-reference" onClick={() => {
+                  setLidColor("#ffffff");
+                  setTallTrim({ spout: "#ffffff", handle: CHARCOAL_LID_COLOR, foot: CHARCOAL_LID_COLOR });
+                  setTallPart("lid");
+                }}>白盖黑把</button>
+              </div>
+              <div className="segmented trim-mode" role="group" aria-label="塑料件调色方式">
+                <button className={!tallTrim ? "active" : ""} aria-pressed={!tallTrim}
+                  onClick={() => { setTallTrim(null); setTallPart("lid"); }}>全部同色</button>
+                <button className={tallTrim ? "active" : ""} aria-pressed={!!tallTrim}
+                  onClick={() => setTallTrim(tallTrim ?? { spout: lidColor, handle: lidColor, foot: lidColor })}>分开调色</button>
+              </div>
+              {tallTrim && <div className="segmented trim-parts" role="group" aria-label="选择塑料件">
+                {(Object.keys(TALL_PARTS) as TallPart[]).map(part =>
+                  <button key={part} className={tallPart === part ? "active" : ""}
+                    aria-pressed={tallPart === part} onClick={() => setTallPart(part)}>
+                    <i style={{background: part === "lid" ? lidColor : tallTrim[part]}} />{TALL_PARTS[part]}
+                  </button>)}
+              </div>}
+              <div className="trim-picker">
+                <span>{tallTrim ? TALL_PARTS[tallPart] : "全部塑料件"}</span>
+                <label className="color-picker" title="自定义塑料件颜色">
+                  <input type="color" value={trimColor} onChange={event => changeTrimColor(event.target.value)} aria-label="自定义塑料件颜色" />
+                  <span style={{background: trimColor}}/><output>{trimColor.toUpperCase()}</output>
+                </label>
+              </div>
+              <div className="product-color-presets" aria-label="塑料件常用颜色">
+                {TALL_SWATCHES.map(([color,name]) => <button key={color} title={name}
+                  className={trimColor === color ? "active" : ""} style={{background:color}}
+                  onClick={() => changeTrimColor(color)} aria-label={`塑料件颜色：${name}`} />)}
+              </div>
+            </div>}
+              {!isCup && !isTall && <>
               <div className="product-color-control">
                 <div>
                   <strong>盖子颜色</strong>

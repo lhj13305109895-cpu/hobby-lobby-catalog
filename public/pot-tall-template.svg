@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="358.5mm" height="286.3mm" viewBox="0 0 358.5 286.3">
+  <title>直身高壶 | 358.5 × 286.3 mm</title>
+  <desc>在 Artwork 层放图。导出前隐藏或删除 Guides 整组。左右边沿在把手中心接合，红色区是按照片估算的遮挡范围。</desc>
+  <g id="Artwork" inkscape:groupmode="layer" inkscape:label="放置图案 Artwork" fill="none">
+    <rect width="358.5" height="286.3" fill="none"/>
+  </g>
+  <g id="Guides" inkscape:groupmode="layer" inkscape:label="导出前隐藏或删除 Guides" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" text-anchor="middle" fill="#21474a">
+    <rect x=".18" y=".18" width="358.14" height="285.94" fill="none" stroke="#287870" stroke-width=".3"/>
+    <path d="M89.625 0V286.3 M268.875 0V286.3" fill="none" stroke="#207668" stroke-width=".25" stroke-dasharray="2 2"/>
+    <path d="M179.25 0V286.3 M0 143.15H358.5" fill="none" stroke="#667a85" stroke-width=".22" stroke-dasharray="1 2"/>
+    <path d="M0 25H11V48H0 M358.5 25H347.5V48H358.5 M0 142H11V165H0 M358.5 142H347.5V165H358.5" fill="#d97955" fill-opacity=".2" stroke="#c45d36" stroke-width=".28"/>
+    <g font-size="3.7" font-weight="600">
+      <text x="89.625" y="11">背面中心 · 89.625 mm</text><text x="268.875" y="11">正面中心 · 268.875 mm</text>
+      <text x="179.25" y="11">壶嘴 · 179.25 mm</text>
+      <text x="12" y="11" fill="#b54524">把手接缝</text><text x="346.5" y="11" fill="#b54524">把手接缝</text>
+    </g>
+    <g transform="translate(179.25 143.15)">
+      <rect x="-68" y="-19" width="136" height="38" rx="1" fill="white" stroke="#287870" stroke-width=".25"/>
+      <text font-size="6.2" font-weight="bold" y="-8">直身高壶　358.5 × 286.3 mm</text>
+      <text font-size="3.7" y="1">图案铺满画板，左右边缘在把手处拼接</text>
+      <text font-size="3.7" y="8">红色区域为估算的把手遮挡范围，请避开文字和标志</text>
+      <text font-size="3.7" y="15" fill="#b54524">导出前隐藏或删除 Guides 组</text>
+    </g>
+  </g>
+</svg>

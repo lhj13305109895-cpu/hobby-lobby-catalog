@@ -73,7 +73,12 @@ export function configure322ModelHeight(model: THREE.Object3D, bodyHeightMm: num
 // Print on the original vessel triangles, never an offset carrier. Masking
 // height per fragment avoids a jagged triangle boundary and keeps short
 // artwork bottom-aligned while its UVs retain the source aspect ratio.
-export function configure322BodyPrint(material: THREE.MeshPhysicalMaterial, heightMm: number, bodyHeightMm = POT_322_BODY_HEIGHT_MM) {
+export function configure322BodyPrint(
+  material: THREE.MeshPhysicalMaterial,
+  heightMm: number,
+  bodyHeightMm = POT_322_BODY_HEIGHT_MM,
+  displayBlend = false,
+) {
   const heightRatio = heightMm / bodyHeightMm;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.print322HeightRatio = { value: heightRatio };
@@ -92,8 +97,19 @@ export function configure322BodyPrint(material: THREE.MeshPhysicalMaterial, heig
           float coverage = smoothstep(-edge, edge, v322BodyV)
             * (1.0 - smoothstep(print322HeightRatio - edge, print322HeightRatio + edge, v322BodyV));
         #endif
-      `)
-      .replace("#include <tonemapping_fragment>", `#include <tonemapping_fragment>
+      `);
+    if (displayBlend) {
+      // Match ordinary PNG source-over on the display canvas. Mixing 76% dark
+      // brown with a white base in linear light makes a noticeably grey band.
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <colorspace_fragment>", `#include <colorspace_fragment>
+          #ifdef USE_MAP
+            vec3 ink = sRGBTransferOETF(printColor).rgb;
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, ink, coverage * printColor.a);
+          #endif
+        `);
+    } else {
+      shader.fragmentShader = shader.fragmentShader.replace("#include <tonemapping_fragment>", `#include <tonemapping_fragment>
         #ifdef USE_MAP
           // The sRGB texture is sampled in linear space. Composite after the
           // vessel's lighting/tone mapping, before output colour conversion,
@@ -102,10 +118,13 @@ export function configure322BodyPrint(material: THREE.MeshPhysicalMaterial, heig
           gl_FragColor.rgb = mix(gl_FragColor.rgb, printColor.rgb, coverage * printColor.a);
         #endif
       `);
+    }
     addSteelShader(shader, material, "1.0", "position * 1000.0",
       "normalize(normalMatrix * vec3(position.x, 0.0, position.z))");
   };
-  material.customProgramCacheKey = () => `322-direct-body-source-color-v2-${heightRatio}`;
+  material.customProgramCacheKey = () => displayBlend
+    ? `tall-srgb-ink-v1-${heightRatio}`
+    : `322-direct-body-source-color-v2-${heightRatio}`;
   material.needsUpdate = true;
 }
 
