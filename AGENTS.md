@@ -20,6 +20,8 @@ Build app UI in `src/`. Keep `.openai/hosting.json`, `worker/index.js`, `scripts
 
 ## Durable Product Decisions
 
+- The 322 photo shows a smooth, closed circular lid. Flatten the scan's concentric recesses on all four sizes and preserve the rounded rim, lever, spout and handle.
+
 - Use the original 180° rear-view illumination for the front of every studio pot and keep it consistent as the view turns. Retain the source paint, ink, steel finish, exposure and camera framing.
 
 - The 322 four-capacity studio group shows 1.0L, 1.3L, 1.6L and 2.0L left to right on one baseline, using one physical scale. Keep independent artwork, palettes and rotations for all four.

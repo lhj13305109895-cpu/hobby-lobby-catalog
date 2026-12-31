@@ -138,11 +138,35 @@ test('322 capacities have correct names, equal widths, separate heights and shor
   assert.ok(studio.includes('{POT_322_WRAP_WIDTH_MM} × {get322BodyHeightMm(kind)} mm'));
 });
 
+const smoothBase = gltf.scene.clone(true);
+model322.configure322ModelHeight(smoothBase, 151);
+test('322 lid is smooth, leaving the lever, rim and lower parts intact', () => {
+  const original = gltf.scene.getObjectByName('322_LID_HANDLE_SPOUT').geometry;
+  const updated = smoothBase.getObjectByName('322_LID_HANDLE_SPOUT').geometry;
+  const p = original.attributes.position, q = updated.attributes.position;
+  assert.deepEqual(original.index.array, updated.index.array);
+  let flat = 0;
+  for (let i = 0; i < p.count; i++) {
+    const r = Math.hypot(p.getX(i) - 0.00065, p.getZ(i));
+    assert.equal(p.getX(i), q.getX(i));
+    assert.equal(p.getZ(i), q.getZ(i));
+    if (p.getY(i) < 0.1967 || r >= 0.04865) {
+      assert.equal(p.getY(i), q.getY(i));
+      assert.equal(original.attributes.normal.getY(i), updated.attributes.normal.getY(i));
+    } else if (r < 0.04795) {
+      assert.ok(Math.abs(q.getY(i) - 0.19894) < 1e-8);
+      assert.equal(updated.attributes.normal.getY(i), 1);
+      flat++;
+    }
+  }
+  assert.ok(flat > 10000);
+});
+
 for (const height of [119, 179, 230]) {
 test(`322 ${height} mm resizes only the straight vessel wall, never the handle/lid or width`, () => {
   const delta = (height - 151) / 1000;
   const originalBody = gltf.scene.getObjectByName('BODY_PRINT_364_11x151').geometry;
-  const originalFixtures = gltf.scene.getObjectByName('322_LID_HANDLE_SPOUT').geometry;
+  const originalFixtures = smoothBase.getObjectByName('322_LID_HANDLE_SPOUT').geometry;
   const resized = gltf.scene.clone(true);
   model322.configure322ModelHeight(resized, height);
   const body = resized.getObjectByName('BODY_PRINT_364_11x151').geometry;
@@ -192,8 +216,7 @@ test(`322 ${height} mm resizes only the straight vessel wall, never the handle/l
   assert.ok(Math.abs(body.boundingBox.max.y - originalBody.boundingBox.max.y - delta) < 1e-8);
   model322.configure322ModelHeight(resized, height);
   assert.equal(resized.getObjectByName('BODY_PRINT_364_11x151').geometry, body, 'Resizing is idempotent');
-  model322.configure322ModelHeight(gltf.scene, 151);
-  assert.equal(gltf.scene.getObjectByName('BODY_PRINT_364_11x151').geometry, originalBody, 'Original 1.3L geometry is untouched');
+  assert.equal(smoothBase.getObjectByName('BODY_PRINT_364_11x151').geometry, originalBody, 'Original 1.3L body geometry is untouched');
 });
 
 test(`322 ${height} mm shader supports short and full-height artwork`, () => {

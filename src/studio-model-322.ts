@@ -26,10 +26,31 @@ export function infer322ArtworkPrintHeight(width: number, height: number, bodyHe
   ));
 }
 
+// Level the scan's concentric recesses at the crest of the lid. Blend into
+// the rounded rim before reaching the lever (original 1.3L scan, in metres).
+function smooth322Lid(geometry: THREE.BufferGeometry) {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i);
+    if (y < 0.1967) continue;
+    const radius = Math.hypot(position.getX(i) - 0.00065, position.getZ(i));
+    if (radius >= 0.04865) continue;
+    const t = Math.max(0, (radius - 0.04795) / 0.0007);
+    const edge = t * t * (3 - 2 * t);
+    position.setY(i, 0.19894 + edge * (y - 0.19894));
+    const nx = normal.getX(i) * edge;
+    const ny = 1 + (normal.getY(i) - 1) * edge;
+    const nz = normal.getZ(i) * edge;
+    const length = Math.hypot(nx, ny, nz);
+    normal.setXYZ(i, nx / length, ny / length, nz / length);
+  }
+}
+
 // Resize only the straight wall of the 1.3L scan. Move the shoulder and
 // complete plastic assembly together by -32, +28 or +79 mm.
 export function configure322ModelHeight(model: THREE.Object3D, bodyHeightMm: number) {
-  if (bodyHeightMm === POT_322_BODY_HEIGHT_MM || model.userData.pot322BodyHeightMm === bodyHeightMm) return;
+  if (model.userData.pot322BodyHeightMm === bodyHeightMm) return;
   const heightDelta = (POT_322_BODY_HEIGHT_MM - bodyHeightMm) / 1000;
   const straightBottom = 0.012;
   const straightTop = 0.12;
@@ -38,7 +59,10 @@ export function configure322ModelHeight(model: THREE.Object3D, bodyHeightMm: num
   model.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
+    const isFixture = mesh.name === "322_LID_HANDLE_SPOUT";
+    if (!isFixture && heightDelta === 0) return;
     const geometry = mesh.geometry.clone();
+    if (isFixture && !model.userData.pot322BodyHeightMm) smooth322Lid(geometry);
     const position = geometry.getAttribute("position");
     const normal = geometry.getAttribute("normal");
     const uv = geometry.getAttribute("uv");
