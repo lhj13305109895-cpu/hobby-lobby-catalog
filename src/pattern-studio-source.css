@@ -260,3 +260,18 @@ input[type="range"] { width: 100%; height: 3px; accent-color: var(--accent); }
 @media (min-width: 921px) {
   .studio-shell:has(.tall-plastics) .control-panel { position: relative; height: calc(100dvh - 88px); overflow-y: auto; }
 }
+
+/* Keep the additional export action visible without squeezing mobile controls. */
+.studio-video-button { white-space: nowrap; }
+.studio-video-status {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding: 9px 28px; font-size: 13px; color: var(--accent-dark);
+  background: #fff; border-bottom: 1px solid var(--line);
+}
+.studio-video-status a { color: inherit; text-decoration: underline; }
+@media (max-width: 620px) {
+  .studio-shell .topbar { flex-wrap: wrap; }
+  .studio-shell .top-actions { flex: 1 0 100%; margin-left: 0; justify-content: flex-end; align-items: center; gap: 6px; }
+  .studio-shell .top-actions .primary-button { padding-inline: 9px; white-space: nowrap; font-size: 12px; }
+  .studio-video-status { padding: 8px 15px; }
+}

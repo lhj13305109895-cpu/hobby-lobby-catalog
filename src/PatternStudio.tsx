@@ -18,6 +18,7 @@ import { PLAID_LOOKS, findPlaid, setPlaidProof, type PlaidProof, type PlaidLook 
 import { CUP62, createCup62 } from "./studio-cup62";
 import { clearOrbitMomentum } from "./studio-view-controls";
 import { addSteelShader, setBrushedSteel } from "./studio-brushed-steel";
+import { createTurntableMotion, recordTurntableCanvas, TURNTABLE_VIDEO_SIZE, videoFileExtension } from "./studio-video-export";
 
 type Finish = "matte" | "satin" | "gloss";
 type Capacity = keyof typeof CAPACITY_LABELS;
@@ -1488,6 +1489,16 @@ export function PotStudio() {
   const objectUrlsRef = useRef<Partial<Record<Capacity, Array<string | undefined>>>>({});
   const [progress, setProgress] = useState(0);
   const [ready, setReady] = useState(false);
+  const videoJobRef = useRef<AbortController | null>(null);
+  const videoDownloadRef = useRef<string | null>(null);
+  const [videoProgress, setVideoProgress] = useState<number | null>(null);
+  const [videoMessage, setVideoMessage] = useState("");
+  const [videoDownload, setVideoDownload] = useState<{ url: string; name: string } | null>(null);
+  useEffect(() => () => {
+    videoJobRef.current?.abort();
+    if (videoDownloadRef.current) URL.revokeObjectURL(videoDownloadRef.current);
+  }, []);
+
   const [loadError, setLoadError] = useState(false);
   const [textureName, setTextureName] = useState("");
   const [texturePreview, setTexturePreview] = useState("");
@@ -2435,6 +2446,7 @@ export function PotStudio() {
     else void loadMixedPair();
 
     const resize = () => {
+      if (videoJobRef.current) return;
       const { clientWidth, clientHeight } = viewport;
       camera.aspect = Math.max(clientWidth, 1) / Math.max(clientHeight, 1);
       camera.updateProjectionMatrix();
@@ -2452,6 +2464,7 @@ export function PotStudio() {
     let frame = 0;
     const animate = () => {
       frame = requestAnimationFrame(animate);
+      if (videoJobRef.current) return;
       controls.update();
       if (isTall && !needsFrame.current) return;
       needsFrame.current = false;
@@ -2460,6 +2473,7 @@ export function PotStudio() {
     animate();
 
     return () => {
+      videoJobRef.current?.abort();
       disposed = true;
       modelRef.current = null;
       modelMaterialsRef.current = [];
@@ -2813,6 +2827,7 @@ export function PotStudio() {
 
   useEffect(() => {
     const pasteImage = (event: ClipboardEvent) => {
+      if (videoJobRef.current) return;
       const item = Array.from(event.clipboardData?.items ?? []).find((entry) => entry.kind === "file" && entry.type.startsWith("image/"));
       const pastedFile = item?.getAsFile();
       if (!pastedFile) return;
@@ -2856,6 +2871,7 @@ export function PotStudio() {
   };
 
   const exportImage = (singlePot = false) => {
+    if (videoJobRef.current) return;
     const renderer = rendererRef.current;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
@@ -2971,6 +2987,92 @@ export function PotStudio() {
     downloadOutput();
   };
 
+  const exportVideo = async () => {
+    if (videoJobRef.current || !ready) return;
+    const renderer = rendererRef.current;
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    const model = modelRef.current;
+    if (!renderer || !camera || !controls || !model) return;
+    let root: THREE.Object3D = model;
+    while (root.parent) root = root.parent;
+    if (!(root instanceof THREE.Scene)) return;
+
+    const job = new AbortController();
+    videoJobRef.current = job;
+    setVideoProgress(0);
+    setVideoMessage("");
+    if (videoDownloadRef.current) URL.revokeObjectURL(videoDownloadRef.current);
+    videoDownloadRef.current = null;
+    setVideoDownload(null);
+    const beforeSize = renderer.getSize(new THREE.Vector2());
+    const beforeRatio = renderer.getPixelRatio();
+    const beforeControls = controls.enabled;
+    const target = controls.target.clone();
+    const direction = camera.position.clone().sub(target).normalize();
+    const videoCamera = camera.clone();
+    videoCamera.aspect = 1;
+    const filename = `${displayLabel}-360度旋转-${Date.now()}`;
+    let motion: ReturnType<typeof createTurntableMotion> | undefined;
+    try {
+      controls.enabled = false;
+      motion = createTurntableMotion(model, potTurntablesRef.current.map(item => item.pivot), printSurfacesRef.current[0]);
+      // Fit the complete 360° swept silhouette so the spout and handle
+      // remain visible, without changing the actual editor camera/zoom.
+      const sweptBounds = new THREE.Box3();
+      const box = new THREE.Box3();
+      for (let i = 0; i < 16; i++) {
+        motion.setFraction(i / 16);
+        sweptBounds.union(box.setFromObject(model));
+      }
+      motion.restore();
+      const fit = cameraDistanceToFitBox(videoCamera, sweptBounds, target, direction, 0.91);
+      videoCamera.position.copy(target).addScaledVector(direction, Math.max(camera.position.distanceTo(target), fit));
+      videoCamera.lookAt(target);
+      videoCamera.updateProjectionMatrix();
+      renderer.setPixelRatio(1);
+      renderer.setSize(TURNTABLE_VIDEO_SIZE, TURNTABLE_VIDEO_SIZE, false);
+      const video = await recordTurntableCanvas(renderer.domElement, fraction => {
+        if (job.signal.aborted || modelRef.current !== model || rendererRef.current !== renderer) {
+          throw new DOMException("已取消", "AbortError");
+        }
+        motion!.setFraction(fraction);
+        renderer.render(root, videoCamera);
+      }, job.signal, setVideoProgress);
+      if (job.signal.aborted) return;
+      const name = `${filename}.${videoFileExtension(video.type)}`;
+      const url = URL.createObjectURL(video);
+      videoDownloadRef.current = url;
+      setVideoDownload({ url, name });
+      setVideoMessage("视频已生成 · 1080 × 1080");
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (error) {
+      setVideoMessage(error instanceof DOMException && error.name === "AbortError"
+        ? "已取消视频导出"
+        : error instanceof Error ? error.message : "视频导出失败，请重试。");
+    } finally {
+      if (videoJobRef.current === job) videoJobRef.current = null;
+      if (modelRef.current === model && rendererRef.current === renderer) {
+        motion?.restore();
+        controls.enabled = beforeControls;
+        const viewport = viewportRef.current;
+        const width = viewport?.clientWidth || beforeSize.x;
+        const height = viewport?.clientHeight || beforeSize.y;
+        renderer.setPixelRatio(beforeRatio);
+        renderer.setSize(width, height, false);
+        camera.aspect = Math.max(width, 1) / Math.max(height, 1);
+        camera.updateProjectionMatrix();
+        needsFrame.current = true;
+      }
+      setVideoProgress(null);
+    }
+  };
+
   const downloadTemplate = () => {
     if (isTall) {
       const link = document.createElement("a");
@@ -3033,11 +3135,18 @@ export function PotStudio() {
         <div className="top-actions">
           <a className="studio-back-link" href="/">返回花色目录</a>
           <button className="ghost-button" onClick={downloadTemplate}>下载展开图模板</button>
-          <button className="primary-button" onClick={() => exportImage(false)} disabled={!ready}>导出当前视图</button>
+          <button className="primary-button" onClick={() => exportImage(false)} disabled={!ready || videoProgress !== null}>导出当前视图</button>
+          <button className="primary-button studio-video-button" onClick={() => videoProgress === null ? void exportVideo() : videoJobRef.current?.abort()} disabled={!ready && videoProgress === null}>
+            {videoProgress === null ? "导出360°视频" : `取消录制 ${videoProgress}%`}
+          </button>
         </div>
       </header>
+      {(videoProgress !== null || videoMessage) && <div className="studio-video-status" role="status">
+        {videoProgress !== null ? `正在录制360°视频 · ${videoProgress}%（请保持页面在前台）` : videoMessage}
+        {videoDownload && <a href={videoDownload.url} download={videoDownload.name}>重新下载视频</a>}
+      </div>}
 
-      <section className="workspace">
+      <section className="workspace" inert={videoProgress !== null}>
         <div className="viewer-panel">
           <div ref={viewportRef} className="viewport viewport-studio-clean">
             {!ready && !loadError && (
