@@ -20,6 +20,10 @@ Build app UI in `src/`. Keep `.openai/hosting.json`, `worker/index.js`, `scripts
 
 ## Durable Product Decisions
 
+- Factory wrap artwork dimensions are 319 1.6L 365.99 × 183 mm, 319 2.0L 365.37 × 235 mm, 318 1.2L 454.27 × 91 mm, and 318 2.0L 454 × 145 mm (not the scan's Φ145 × 171 mm body dimensions). Model cards, template metadata and aspect-ratio height inference must agree. Do not deform the GLB to change these artwork dimensions.
+
+- The website Studio automatically saves each slot's original uploaded image blob and model, layout, colour, finish, print height, positions, and view in the same browser's IndexedDB. Restore visible artwork before rendering and flush pending saves before image/video export; keep 3200 px PNG support and never send drafts to the server. No cross-device synchronization is implied.
+
 - The 322 photo shows a smooth, closed circular lid. Flatten the scan's concentric recesses on all four sizes and preserve the rounded rim, lever, spout and handle.
 
 - Use the original 180° rear-view illumination for the front of every studio pot and keep it consistent as the view turns. Retain the source paint, ink, steel finish, exposure and camera framing.

@@ -19,6 +19,8 @@ import { CUP62, createCup62 } from "./studio-cup62";
 import { clearOrbitMomentum } from "./studio-view-controls";
 import { addSteelShader, setBrushedSteel } from "./studio-brushed-steel";
 import { createTurntableMotion, recordTurntableCanvas, TURNTABLE_VIDEO_SIZE, videoFileExtension } from "./studio-video-export";
+import { STUDIO_WRAP_SIZES, inferWrapHeightAtWidth } from "./studio-wrap-dimensions";
+import { chooseDraftLayout, draftArtworkKey, draftLayoutKey, readStudioDraft, saveStudioState, saveStudioArtwork, removeStudioArtwork, type StudioDraft, type StudioDraftArtwork, type StudioDraftState, type DraftView } from "./studio-draft";
 
 type Finish = "matte" | "satin" | "gloss";
 type Capacity = keyof typeof CAPACITY_LABELS;
@@ -81,17 +83,18 @@ const TALL_SWATCHES = [
   ["#762936", "酒红"], ["#486b6b", "松绿"], ["#b6b18f", "橄榄"], ["#29292b", "炭黑"],
 ] as const;
 
-const WRAP_WIDTH_MM = 365.99;
-const STANDARD_WRAP_HEIGHT_MM = 183;
-const TWO_LITER_WRAP_HEIGHT_MM = 235;
+const WRAP_WIDTH_MM = STUDIO_WRAP_SIZES["1.6"].width;
+const TWO_LITER_WRAP_WIDTH_MM = STUDIO_WRAP_SIZES["2.0"].width;
+const STANDARD_WRAP_HEIGHT_MM = STUDIO_WRAP_SIZES["1.6"].height;
+const TWO_LITER_WRAP_HEIGHT_MM = STUDIO_WRAP_SIZES["2.0"].height;
 const NEW_POT_DIAMETER_MM = 145;
 const NEW_POT_BODY_HEIGHT_MM = 171;
 const NEW_POT_OVERALL_HEIGHT_MM = 197.51;
-const NEW_POT_WRAP_WIDTH_MM = 454;
-const NEW_POT_WRAP_HEIGHT_MM = 145;
-const POT_12_WRAP_WIDTH_MM = 454.27;
+const NEW_POT_WRAP_WIDTH_MM = STUDIO_WRAP_SIZES["145"].width;
+const NEW_POT_WRAP_HEIGHT_MM = STUDIO_WRAP_SIZES["145"].height;
+const POT_12_WRAP_WIDTH_MM = STUDIO_WRAP_SIZES["1.2"].width;
 const POT_12_BODY_HEIGHT_MM = 108;
-const POT_12_WRAP_HEIGHT_MM = 91;
+const POT_12_WRAP_HEIGHT_MM = STUDIO_WRAP_SIZES["1.2"].height;
 const POT_12_PRINT_BOTTOM = 0.03;
 const POT_12_BODY_TOP = 0.575;
 const POT_12_PRINT_TOP = POT_12_PRINT_BOTTOM
@@ -172,16 +175,10 @@ function maximumPrintHeightForCapacity(capacity: Capacity) {
 
 function inferArtworkPrintHeight(capacity: Capacity, width: number, height: number) {
   if (is322Capacity(capacity)) return infer322ArtworkPrintHeight(width, height, get322BodyHeightMm(capacity));
-  // Both pixel dimensions may have been rounded during raster export.
-  // Snap a full wrap within one pixel so it never leaves a hairline at the top.
-  if (capacity === "tall" && width > 0 && Math.abs(height - width * TALL.height / TALL.wrapWidth) < 1) return TALL.height;
-  const printWidth = capacity === "tall" ? TALL.wrapWidth : capacity === "cup62" ? CUP62.wrapWidth : capacity === "145" ? NEW_POT_WRAP_WIDTH_MM : WRAP_WIDTH_MM;
-  const maximumHeight = maximumPrintHeightForCapacity(capacity);
-  return THREE.MathUtils.clamp(
-    Math.round((printWidth * height / width) * 10) / 10,
-    1,
-    maximumHeight,
-  );
+  const printWidth = capacity === "tall" ? TALL.wrapWidth : capacity === "cup62" ? CUP62.wrapWidth
+    : capacity === "145" ? NEW_POT_WRAP_WIDTH_MM : capacity === "1.2" ? POT_12_WRAP_WIDTH_MM
+    : capacity === "2.0" ? TWO_LITER_WRAP_WIDTH_MM : WRAP_WIDTH_MM;
+  return inferWrapHeightAtWidth(printWidth, maximumPrintHeightForCapacity(capacity), width, height);
 }
 
 function formatMillimetres(value: number) {
@@ -1420,14 +1417,40 @@ function Slider({
 }
 
 export function PotStudio() {
+  // Load the small manifest and compressed image blobs before creating any
+  // WebGL scene. Only the visible vessels are decoded into GPU textures.
+  const [draft, setDraft] = useState<{ data: StudioDraft; error: boolean } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const unavailable = () => {
+      if (!cancelled) {
+        cancelled = true;
+        setDraft({ data: { state: null, artworks: [] }, error: true });
+      }
+    };
+    // Private browsing or a busy database must never strand the whole Studio.
+    // If reading fails, do not overwrite an unknown previously saved draft.
+    const timeout = window.setTimeout(unavailable, 5000);
+    readStudioDraft().then(data => {
+      if (!cancelled) setDraft({ data, error: false });
+    }, unavailable).finally(() => window.clearTimeout(timeout));
+    return () => { cancelled = true; window.clearTimeout(timeout); };
+  }, []);
+  if (!draft) return <main className="studio-shell"><div className="studio-draft-loading" role="status">正在读取本机试样记录…</div></main>;
+  return <PotStudioSession initialDraft={draft.data} draftReadError={draft.error} />;
+}
+
+function PotStudioSession({ initialDraft, draftReadError }: { initialDraft: StudioDraft; draftReadError: boolean }) {
   const query = new URLSearchParams(window.location.search);
-  const [setPot, setKitPot] = useState(() => resolveSetPot(query.get("set"), query.get("capacity")));
-  const initialCapacity = setPot ?? query.get("capacity");
+  const requestedSet = resolveSetPot(query.get("set"), query.get("capacity"));
+  const initialCapacity = requestedSet ?? query.get("capacity");
+  const requestedCapacity: Capacity = initialCapacity === "tall" || initialCapacity === "cup62" || initialCapacity === "2.0" || initialCapacity === "145" || initialCapacity === "1.2" || is322Capacity(initialCapacity) ? initialCapacity : "1.6";
+  const stored = initialDraft.state;
+  const initialLayout = chooseDraftLayout(stored?.layout, requestedCapacity, requestedSet, query.has("capacity") || query.has("set"));
+  const [setPot, setKitPot] = useState<SetPot | null>(initialLayout.setPot);
   const family = setPot && setFamily(setPot);
-  const [capacity, setCapacity] = useState<Capacity>(
-    initialCapacity === "tall" || initialCapacity === "cup62" || initialCapacity === "2.0" || initialCapacity === "145" || initialCapacity === "1.2" || is322Capacity(initialCapacity) ? initialCapacity : "1.6",
-  );
-  const [pairMode, setPairMode] = useState<PairMode>("none");
+  const [capacity, setCapacity] = useState<Capacity>(initialLayout.capacity);
+  const [pairMode, setPairMode] = useState<PairMode>(initialLayout.pairMode);
   const isTwoLiter = capacity === "2.0";
   const isNewPot = capacity === "145";
   const isOneTwoLiter = capacity === "1.2";
@@ -1441,7 +1464,7 @@ export function PotStudio() {
   const directBodyName = isTall ? TALL.bodyName : isCup ? CUP62.bodyName : "BODY_PRINT_364_11x151";
   const isStandaloneModel = isNewPot || isOneTwoLiter || directPrint;
   const [newPotPrintHeightMm, setNewPotPrintHeightMm] = useState(
-    maximumPrintHeightForCapacity(capacity),
+    Math.min(maximumPrintHeightForCapacity(initialLayout.capacity), stored?.heights[initialLayout.capacity]?.[initialLayout.activePotIndex] ?? maximumPrintHeightForCapacity(initialLayout.capacity)),
   );
   const [artworkGeometryRevision, setArtworkGeometryRevision] = useState(0);
   const newPotPrintHeightsRef = useRef<Record<Capacity, number[]>>({
@@ -1455,8 +1478,9 @@ export function PotStudio() {
     "322-1.0": Array(4).fill(POT_322_VARIANTS["322-1.0"].bodyHeightMm),
     "322-1.6": Array(4).fill(POT_322_VARIANTS["322-1.6"].bodyHeightMm),
     "322-2.0": Array(4).fill(POT_322_VARIANTS["322-2.0"].bodyHeightMm),
+    ...Object.fromEntries(Object.entries(stored?.heights ?? {}).map(([key, values]) => [key, values.map(value => Math.min(maximumPrintHeightForCapacity(key as Capacity), value))])),
   });
-  const wrapWidthMm = isTall ? TALL.wrapWidth : isCup ? CUP62.wrapWidth : is322 ? POT_322_WRAP_WIDTH_MM : isOneTwoLiter ? POT_12_WRAP_WIDTH_MM : isNewPot ? NEW_POT_WRAP_WIDTH_MM : WRAP_WIDTH_MM;
+  const wrapWidthMm = isTall ? TALL.wrapWidth : isCup ? CUP62.wrapWidth : is322 ? POT_322_WRAP_WIDTH_MM : isOneTwoLiter ? POT_12_WRAP_WIDTH_MM : isNewPot ? NEW_POT_WRAP_WIDTH_MM : isTwoLiter ? TWO_LITER_WRAP_WIDTH_MM : WRAP_WIDTH_MM;
   const wrapHeightMm = isOneTwoLiter
     ? POT_12_WRAP_HEIGHT_MM
     : directPrint || isNewPot ? newPotPrintHeightMm : isTwoLiter ? TWO_LITER_WRAP_HEIGHT_MM : STANDARD_WRAP_HEIGHT_MM;
@@ -1481,9 +1505,9 @@ export function PotStudio() {
   activeCapacityRef.current = capacity;
   const currentSetRef = useRef(setPot);
   currentSetRef.current = setPot;
-  const [groupCount, setGroupCount] = useState(1);
-  const [activePotIndex, setActivePotIndex] = useState(0);
-  const activePotIndexRef = useRef(0);
+  const [groupCount, setGroupCount] = useState(initialLayout.groupCount);
+  const [activePotIndex, setActivePotIndex] = useState(initialLayout.activePotIndex);
+  const activePotIndexRef = useRef(initialLayout.activePotIndex);
   activePotIndexRef.current = activePotIndex;
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const objectUrlsRef = useRef<Partial<Record<Capacity, Array<string | undefined>>>>({});
@@ -1503,7 +1527,7 @@ export function PotStudio() {
   const [textureName, setTextureName] = useState("");
   const [texturePreview, setTexturePreview] = useState("");
   const [textureError, setTextureError] = useState("");
-  const [settings, setSettings] = useState<TextureSettings>(INITIAL_SETTINGS);
+  const [settings, setSettings] = useState<TextureSettings>(() => ({ ...(stored?.settings[initialLayout.capacity]?.[initialLayout.activePotIndex] ?? INITIAL_SETTINGS) }));
   const settingsByCapacityRef = useRef<Record<Capacity, TextureSettings[]>>({
     "1.6": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
     "2.0": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
@@ -1515,11 +1539,14 @@ export function PotStudio() {
     "322-1.0": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
     "322-1.6": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
     "322-2.0": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
+    ...stored?.settings,
   });
-  const [finish, setFinish] = useState<Finish>(!setPot && (capacity === "1.6" || capacity === "2.0") ? "gloss" : "matte");
+  const [finish, setFinish] = useState<Finish>(stored && stored.layout.capacity === initialLayout.capacity && stored.layout.setPot === initialLayout.setPot
+    ? stored.finish : !setPot && (capacity === "1.6" || capacity === "2.0") ? "gloss" : "matte");
   const capacityPalettesRef = useRef({
     ...createCapacityPalettes(DEFAULT_BODY_COLOR, DEFAULT_LID_COLOR),
     tall: { bodyColor: "#ffffff", lidColor: CHARCOAL_LID_COLOR },
+    ...stored?.palettes,
   });
   const [bodyColor, setBodyColorState] = useState<string>(capacityPalettesRef.current[capacity].bodyColor);
   const [lidColor, setLidColorState] = useState<string>(capacityPalettesRef.current[capacity].lidColor);
@@ -1529,12 +1556,19 @@ export function PotStudio() {
   const changePlaidLook = (look: PlaidLook) => {
     if (!activeArt?.plaid || look === plaidLook) return;
     setPlaidProof(activeArt.texture, activeArt.plaid, look);
+    const key = draftArtworkKey(capacity, activePotIndex);
+    const record = artworkFilesRef.current.get(key);
+    if (record) {
+      const next = { ...record, plaidLook: look };
+      artworkFilesRef.current.set(key, next);
+      if (!draftReadError) trackDraftWrite(saveStudioArtwork(next));
+    }
     setPlaidRevision(revision => revision + 1);
   };
-  const [tallTrim, setTallTrim] = useState<TallTrim | null>(null);
-  const [tallPart, setTallPart] = useState<TallPart>("lid");
+  const [tallTrim, setTallTrim] = useState<TallTrim | null>(stored?.tallTrim ?? null);
+  const [tallPart, setTallPart] = useState<TallPart>(stored?.tallPart ?? "lid");
   const trimColor = tallTrim && tallPart !== "lid" ? tallTrim[tallPart] : lidColor;
-  const [steelBodies, setSteelBodies] = useState<Partial<Record<Capacity, boolean>>>({});
+  const [steelBodies, setSteelBodies] = useState<Partial<Record<Capacity, boolean>>>(stored?.steelBodies ?? {});
   const steelSelected = !isCup && Boolean(steelBodies[capacity]);
   const selectSteel = (enabled: boolean) => {
     if (isCup || enabled === steelSelected) return;
@@ -1553,13 +1587,13 @@ export function PotStudio() {
   };
   const [isDragging, setIsDragging] = useState(false);
   const [draggingPotIndex, setDraggingPotIndex] = useState<number | null>(null);
-  const potDirectionsRef = useRef(createPotDirections());
+  const potDirectionsRef = useRef({ ...createPotDirections(), ...stored?.directions });
   const potTurntablesRef = useRef<PotTurntable[]>([]);
   const changeTrimColor = (color: string) => {
     if (!tallTrim || tallPart === "lid") setLidColor(color);
     else setTallTrim({ ...tallTrim, [tallPart]: color });
   };
-  const [rotationTargetIndex, setRotationTargetIndex] = useState(0);
+  const [rotationTargetIndex, setRotationTargetIndex] = useState(initialLayout.rotationTargetIndex);
   const [, setDirectionRevision] = useState(0);
   const setPart = setIndex(capacity, activePotIndex);
   const setLabels = ["壶身", "小杯 1", "小杯 2"];
@@ -1590,6 +1624,163 @@ export function PotStudio() {
   rotatePotRef.current = rotatePot;
   const rotationTargetIndexRef = useRef(selectedRotationIndex);
   rotationTargetIndexRef.current = selectedRotationIndex;
+
+  const artworkFilesRef = useRef(new Map(initialDraft.artworks.map(art => [art.key, art])));
+  const artworkLoadsRef = useRef(new Map<string, Promise<void>>());
+  const [draftStatus, setDraftStatus] = useState<"saving" | "saved" | "error">(draftReadError ? "error" : "saving");
+  const pendingWritesRef = useRef(new Set<Promise<void>>());
+  const draftWriteFailedRef = useRef(draftReadError);
+  const draftTimerRef = useRef<number | null>(null);
+  const lastQueuedStateRef = useRef("");
+  const lastScheduledStateRef = useRef("");
+  const imageExportQueuedRef = useRef(false);
+  const layout = { capacity, setPot, pairMode, groupCount, activePotIndex, rotationTargetIndex };
+  const layoutKey = draftLayoutKey(layout);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (initialLayout.setPot) {
+      url.searchParams.set("set", setFamily(initialLayout.setPot));
+      url.searchParams.set("capacity", initialLayout.setPot);
+    } else {
+      url.searchParams.delete("set");
+      if (initialLayout.capacity === "1.6") url.searchParams.delete("capacity");
+      else url.searchParams.set("capacity", initialLayout.capacity);
+    }
+    window.history.replaceState({}, "", url);
+  }, []);
+  const storedViewRef = useRef<DraftView | undefined>(stored?.view?.layout === draftLayoutKey(initialLayout) ? stored.view : undefined);
+  const draftViewRef = useRef<DraftView | undefined>(storedViewRef.current);
+  const latestLayoutRef = useRef(layout);
+  latestLayoutRef.current = layout;
+
+  const trackDraftWrite = (write: Promise<void>) => {
+    if (!pendingWritesRef.current.size) draftWriteFailedRef.current = false;
+    pendingWritesRef.current.add(write);
+    setDraftStatus("saving");
+    void write.catch(() => {
+      draftWriteFailedRef.current = true;
+    }).finally(() => {
+      pendingWritesRef.current.delete(write);
+      if (!pendingWritesRef.current.size) setDraftStatus(draftWriteFailedRef.current ? "error" : "saved");
+    });
+  };
+  const snapshotRef = useRef<() => StudioDraftState>(() => { throw new Error("草稿尚未初始化"); });
+  snapshotRef.current = () => ({
+    version: 1, layout: latestLayoutRef.current, finish, steelBodies, tallTrim, tallPart,
+    settings: settingsByCapacityRef.current, heights: newPotPrintHeightsRef.current,
+    palettes: capacityPalettesRef.current, directions: potDirectionsRef.current, view: draftViewRef.current,
+  });
+  const persistDraftRef = useRef<() => void>(() => {});
+  persistDraftRef.current = () => {
+    if (draftTimerRef.current !== null) window.clearTimeout(draftTimerRef.current);
+    draftTimerRef.current = null;
+    if (draftReadError) return;
+    const json = JSON.stringify(snapshotRef.current());
+    lastScheduledStateRef.current = json;
+    if (json === lastQueuedStateRef.current) return;
+    lastQueuedStateRef.current = json;
+    // Clone snapshot refs at the time we schedule the transaction.
+    trackDraftWrite(saveStudioState(JSON.parse(json)));
+  };
+  const scheduleDraftRef = useRef<() => void>(() => {});
+  scheduleDraftRef.current = () => {
+    if (draftReadError) return;
+    const json = JSON.stringify(snapshotRef.current());
+    if (json === lastQueuedStateRef.current || json === lastScheduledStateRef.current) return;
+    lastScheduledStateRef.current = json;
+    if (draftTimerRef.current !== null) window.clearTimeout(draftTimerRef.current);
+    draftTimerRef.current = window.setTimeout(() => persistDraftRef.current(), 130);
+  };
+  // Refs can be mutated by texture/turntable controls, so inspect their small
+  // state snapshot after each committed render, not just one selected model.
+  useEffect(() => { scheduleDraftRef.current(); });
+  useEffect(() => {
+    const onHidden = () => { if (document.hidden) persistDraftRef.current(); };
+    const onPageHide = () => persistDraftRef.current();
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("pagehide", onPageHide);
+      if (draftTimerRef.current !== null) window.clearTimeout(draftTimerRef.current);
+    };
+  }, []);
+  const flushDraft = async () => {
+    persistDraftRef.current();
+    while (pendingWritesRef.current.size) await Promise.allSettled([...pendingWritesRef.current]);
+  };
+  const recordView = () => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls || !modelRef.current || storedViewRef.current || videoJobRef.current || imageExportQueuedRef.current) return;
+    draftViewRef.current = {
+      layout: draftLayoutKey(latestLayoutRef.current),
+      position: camera.position.toArray(), target: controls.target.toArray(),
+    };
+    scheduleDraftRef.current();
+  };
+  useEffect(() => {
+    if (!ready || !cameraRef.current || !controlsRef.current) return;
+    const view = storedViewRef.current;
+    storedViewRef.current = undefined;
+    if (view?.layout === layoutKey) {
+      cameraRef.current.position.fromArray(view.position);
+      controlsRef.current.target.fromArray(view.target);
+      controlsRef.current.update();
+    }
+    recordView();
+  }, [ready, layoutKey]);
+
+  // Lazily decode only artwork required by the currently visible scene. The
+  // stored blobs for other capacities/slots are kept compressed until needed.
+  const restoreStoredArtwork = async (kind: Capacity, slot: number) => {
+    const key = draftArtworkKey(kind, slot);
+    if (capacityArtworksRef.current[kind]?.[slot]) return;
+    const pending = artworkLoadsRef.current.get(key);
+    if (pending) return pending;
+    const record = artworkFilesRef.current.get(key);
+    if (!record) return;
+    const urls = objectUrlsRef.current[kind] ?? [];
+    objectUrlsRef.current[kind] = urls;
+    if (urls[slot]) return; // A new upload already owns this slot.
+    const url = URL.createObjectURL(record.blob);
+    urls[slot] = url;
+    const load = (async () => {
+      let texture: THREE.Texture | undefined;
+      try {
+        texture = await new THREE.TextureLoader().loadAsync(url);
+        if (urls[slot] !== url || artworkFilesRef.current.get(key) !== record) { texture.dispose(); return; }
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.flipY = kind === "tall" || kind === "cup62" || kind === "145" || kind === "1.2" || is322Capacity(kind);
+        const maxAnisotropy = rendererRef.current?.capabilities.getMaxAnisotropy() ?? 1;
+        texture.anisotropy = kind === "tall" ? Math.min(maxAnisotropy, 4) : maxAnisotropy;
+        applyArtworkTextureTransform(texture, settingsByCapacityRef.current[kind][slot], kind);
+        const image = texture.image as { width?: number; height?: number };
+        const aspectRatio = image.width && image.height ? image.width / image.height : null;
+        const plaid = record.blob.type === "image/png" ? findPlaid(texture) : undefined;
+        if (plaid && record.plaidLook && record.plaidLook !== "alpha") setPlaidProof(texture, plaid, record.plaidLook);
+        const items = capacityArtworksRef.current[kind] ?? [];
+        capacityArtworksRef.current[kind] = items;
+        items[slot] = { texture, plaid, preview: url, name: record.name, aspectRatio };
+        if (activeCapacityRef.current === kind && activePotIndexRef.current === slot) {
+          uploadedTextureRef.current = texture;
+          uploadedAspectRatioRef.current = aspectRatio;
+          setTextureName(record.name);
+          setTexturePreview(url);
+        }
+      } catch {
+        texture?.dispose();
+        if (urls[slot] === url) {
+          URL.revokeObjectURL(url);
+          urls[slot] = undefined;
+          setTextureError("部分本机图案无法恢复，请重新选择该图案。");
+          setDraftStatus("error");
+        }
+      }
+    })();
+    artworkLoadsRef.current.set(key, load);
+    try { await load; } finally { artworkLoadsRef.current.delete(key); }
+  };
 
   const needsFrame = useRef(true);
   useEffect(() => { needsFrame.current = true; });
@@ -2440,10 +2631,18 @@ export function PotStudio() {
         }
       );
     };
-    if (setPot) void loadMixedPair();
-    else if (pairMode === "none" && groupCount === 1 && (capacity === "1.6" || capacity === "2.0")) void loadMixedPair(capacity);
-    else if (pairMode === "none") void loadModel();
-    else void loadMixedPair();
+    const loadSceneWithDraft = async () => {
+      const targets = setPot ? setTargets(setPot) : pairMode !== "none"
+        ? getPairCapacities(pairMode, capacity).map(kind => ({ capacity: kind, slot: 0 }))
+        : Array.from({ length: groupCount }, (_, slot) => ({ capacity, slot }));
+      await Promise.all(targets.map(target => restoreStoredArtwork(target.capacity, target.slot)));
+      if (disposed) return;
+      if (setPot) void loadMixedPair();
+      else if (pairMode === "none" && groupCount === 1 && (capacity === "1.6" || capacity === "2.0")) void loadMixedPair(capacity);
+      else if (pairMode === "none") void loadModel();
+      else void loadMixedPair();
+    };
+    void loadSceneWithDraft();
 
     const resize = () => {
       if (videoJobRef.current) return;
@@ -2459,7 +2658,7 @@ export function PotStudio() {
 
     // Preserve damping, zoom and independent turntables while avoiding an
     // idle WebGL redraw of the whole product and its large print texture.
-    const invalidate = () => { needsFrame.current = true; };
+    const invalidate = () => { needsFrame.current = true; recordView(); };
     controls.addEventListener("change", invalidate);
     let frame = 0;
     const animate = () => {
@@ -2747,6 +2946,9 @@ export function PotStudio() {
       const aspectRatio = image.width && image.height ? image.width / image.height : null;
       const plaid = artworkFile.type === "image/png" ? findPlaid(texture) : undefined;
       targetArtworks[targetPotIndex] = { texture, plaid, preview: url, name: file.name, aspectRatio };
+      const record: StudioDraftArtwork = { key: draftArtworkKey(targetCapacity, targetPotIndex), capacity: targetCapacity, slot: targetPotIndex, blob: artworkFile, name: file.name, plaidLook: plaid?.look };
+      artworkFilesRef.current.set(record.key, record);
+      if (!draftReadError) trackDraftWrite(saveStudioArtwork(record));
       if (targetCapacity !== "1.2" && image.width && image.height) {
         const inferredHeight = inferArtworkPrintHeight(
           targetCapacity,
@@ -2841,6 +3043,8 @@ export function PotStudio() {
   }, [applyFile]);
 
   const restoreOriginal = () => {
+    artworkFilesRef.current.delete(draftArtworkKey(capacity, activePotIndex));
+    if (!draftReadError) trackDraftWrite(removeStudioArtwork(capacity, activePotIndex));
     capacityArtworksRef.current[capacity]?.[activePotIndex]?.texture.dispose();
     if (capacityArtworksRef.current[capacity]) capacityArtworksRef.current[capacity]![activePotIndex] = undefined;
     const currentUrl = objectUrlsRef.current[capacity]?.[activePotIndex];
@@ -2870,7 +3074,12 @@ export function PotStudio() {
     setSettings(INITIAL_SETTINGS);
   };
 
-  const exportImage = (singlePot = false) => {
+  const exportImage = async (singlePot = false) => {
+    if (videoJobRef.current || imageExportQueuedRef.current) return;
+    recordView();
+    imageExportQueuedRef.current = true;
+    await flushDraft();
+    imageExportQueuedRef.current = false;
     if (videoJobRef.current) return;
     const renderer = rendererRef.current;
     const camera = cameraRef.current;
@@ -2988,7 +3197,12 @@ export function PotStudio() {
   };
 
   const exportVideo = async () => {
-    if (videoJobRef.current || !ready) return;
+    if (videoJobRef.current || imageExportQueuedRef.current || !ready) return;
+    recordView();
+    imageExportQueuedRef.current = true;
+    await flushDraft();
+    imageExportQueuedRef.current = false;
+    if (videoJobRef.current) return;
     const renderer = rendererRef.current;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
@@ -3133,6 +3347,9 @@ export function PotStudio() {
           <p>{displayLabel} · {all322 ? capacityLabel : "展开图即时上样"} · {wrapWidthMm} × {wrapHeightMm} mm{pairMode === "none" && groupCount > 1 ? ` · ${groupCount}只组合` : ""}</p>
         </div>
         <div className="top-actions">
+          <span className={`studio-draft-status ${draftStatus === "error" ? "draft-error" : ""}`} role="status" title="图案和设置只保存于本机浏览器，不上传服务器">
+            {draftStatus === "saving" ? "本机保存中…" : draftStatus === "saved" ? "✓ 本机已保存" : draftReadError ? "本机保存不可用" : "本机保存失败"}
+          </span>
           <a className="studio-back-link" href="/">返回花色目录</a>
           <button className="ghost-button" onClick={downloadTemplate}>下载展开图模板</button>
           <button className="primary-button" onClick={() => exportImage(false)} disabled={!ready || videoProgress !== null}>导出当前视图</button>
@@ -3177,16 +3394,16 @@ export function PotStudio() {
             <div className="section-title"><span>00</span><h2>选择壶型</h2></div>
             <div className="segmented capacity-segmented" role="group" aria-label="选择壶型">
               <button className={sceneCapacity === "1.6" ? "active" : ""} onClick={() => chooseModel("1.6")}>
-                <strong>319 1.6L</strong><small>365.99 × 183 mm</small>
+                <strong>319 1.6L</strong><small>{WRAP_WIDTH_MM} × {STANDARD_WRAP_HEIGHT_MM} mm</small>
               </button>
               <button className={sceneCapacity === "2.0" ? "active" : ""} onClick={() => chooseModel("2.0")}>
-                <strong>319 2.0L</strong><small>365.99 × 235 mm</small>
+                <strong>319 2.0L</strong><small>{TWO_LITER_WRAP_WIDTH_MM} × {TWO_LITER_WRAP_HEIGHT_MM} mm</small>
               </button>
               <button className={sceneCapacity === "1.2" ? "active" : ""} onClick={() => chooseModel("1.2")}>
-                <strong>318 1.2L</strong><small>454.27 × 91 mm</small>
+                <strong>318 1.2L</strong><small>{POT_12_WRAP_WIDTH_MM} × {POT_12_WRAP_HEIGHT_MM} mm</small>
               </button>
               <button className={sceneCapacity === "145" ? "active" : ""} onClick={() => chooseModel("145")}>
-                <strong>318 2.0L</strong><small>Φ145 × 171 mm</small>
+                <strong>318 2.0L</strong><small>{NEW_POT_WRAP_WIDTH_MM} × {NEW_POT_WRAP_HEIGHT_MM} mm</small>
               </button>
               {ALL_322_SIZES.map(kind => (
                 <button key={kind} className={`model-322-button ${sceneCapacity === kind ? "active" : ""}`}
@@ -3377,7 +3594,7 @@ export function PotStudio() {
             )}
             {isTall && <p className="dimension-note">满版 {TALL.wrapWidth} × {TALL.height} mm · 把手处接缝<br />按比例计算并底部对齐 · 顶部留白 {formatMillimetres(Math.max(0, TALL.height - newPotPrintHeightMm))} mm</p>}
             {isCup && <p className="dimension-note">杯口 Φ{CUP62.rimDiameter} mm · 杯高 {CUP62.height} mm · 最大印刷 {CUP62.wrapWidth} × {CUP62.maxPrintHeight} mm<br />底部留白 {CUP62.printBottom} mm · 顶部留白 {formatMillimetres(CUP62.height - CUP62.printBottom - newPotPrintHeightMm)} mm</p>}
-            {isNewPot && <p className="dimension-note">壶身 Φ145 × 171 mm · 最大打印高度 145 mm · 当前图案 {newPotPrintHeightMm} mm</p>}
+            {isNewPot && <p className="dimension-note">壶身 Φ145 × 171 mm · 最大印刷 {NEW_POT_WRAP_WIDTH_MM} × {NEW_POT_WRAP_HEIGHT_MM} mm · 当前图案 {newPotPrintHeightMm} mm</p>}
             {is322 && <p className="dimension-note">壶身 Φ{POT_322_DIAMETER_MM.toFixed(2)} × {body322HeightMm} mm · 最大印刷 364.11 × {body322HeightMm} mm<br />按原图比例计算高度，底部对齐 · 顶部留白 {formatMillimetres(Math.max(0, body322HeightMm - newPotPrintHeightMm))} mm</p>}
             {isOneTwoLiter && <p className="dimension-note">壶身高度 108 mm · 印刷高度 91 mm · 顶部留白 17 mm</p>}
             {(capacity === "1.6" || capacity === "2.0") && textureName && (

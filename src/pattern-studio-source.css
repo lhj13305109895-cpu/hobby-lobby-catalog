@@ -275,3 +275,11 @@ input[type="range"] { width: 100%; height: 3px; accent-color: var(--accent); }
   .studio-shell .top-actions .primary-button { padding-inline: 9px; white-space: nowrap; font-size: 12px; }
   .studio-video-status { padding: 8px 15px; }
 }
+
+.studio-draft-status { align-self: center; white-space: nowrap; color: #557363; font-size: 12px; }
+.studio-draft-status.draft-error { color: #a84630; }
+.studio-draft-loading { display: grid; place-items: center; min-height: 160px; color: var(--muted); font-size: 14px; }
+@media (max-width: 620px) {
+  .studio-shell .top-actions { flex-wrap: wrap; }
+  .studio-draft-status { margin-right: auto; font-size: 11px; }
+}
