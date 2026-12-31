@@ -18,7 +18,7 @@ import { PLAID_LOOKS, findPlaid, setPlaidProof, type PlaidProof, type PlaidLook 
 import { CUP62, createCup62 } from "./studio-cup62";
 import { clearOrbitMomentum } from "./studio-view-controls";
 import { addSteelShader, setBrushedSteel } from "./studio-brushed-steel";
-import { createTurntableMotion, recordTurntableCanvas, TURNTABLE_VIDEO_SIZE, videoFileExtension } from "./studio-video-export";
+import { createTurntableMotion, createVideoCamera, recordTurntableCanvas, TURNTABLE_VIDEO_SIZE, videoFileExtension } from "./studio-video-export";
 import { STUDIO_WRAP_SIZES, inferWrapHeightAtWidth } from "./studio-wrap-dimensions";
 import { chooseDraftLayout, draftArtworkKey, draftLayoutKey, readStudioDraft, saveStudioState, saveStudioArtwork, removeStudioArtwork, type StudioDraft, type StudioDraftArtwork, type StudioDraftState, type DraftView } from "./studio-draft";
 
@@ -3198,16 +3198,19 @@ function PotStudioSession({ initialDraft, draftReadError }: { initialDraft: Stud
 
   const exportVideo = async () => {
     if (videoJobRef.current || imageExportQueuedRef.current || !ready) return;
-    recordView();
-    imageExportQueuedRef.current = true;
-    await flushDraft();
-    imageExportQueuedRef.current = false;
-    if (videoJobRef.current) return;
     const renderer = rendererRef.current;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     const model = modelRef.current;
     if (!renderer || !camera || !controls || !model) return;
+    // Snapshot the camera at the button press, before an asynchronous
+    // local-draft flush could allow a different zoom or orbit.
+    const videoCamera = createVideoCamera(camera);
+    recordView();
+    imageExportQueuedRef.current = true;
+    await flushDraft();
+    imageExportQueuedRef.current = false;
+    if (videoJobRef.current || modelRef.current !== model || rendererRef.current !== renderer) return;
     let root: THREE.Object3D = model;
     while (root.parent) root = root.parent;
     if (!(root instanceof THREE.Scene)) return;
@@ -3222,28 +3225,13 @@ function PotStudioSession({ initialDraft, draftReadError }: { initialDraft: Stud
     const beforeSize = renderer.getSize(new THREE.Vector2());
     const beforeRatio = renderer.getPixelRatio();
     const beforeControls = controls.enabled;
-    const target = controls.target.clone();
-    const direction = camera.position.clone().sub(target).normalize();
-    const videoCamera = camera.clone();
-    videoCamera.aspect = 1;
     const filename = `${displayLabel}-360度旋转-${Date.now()}`;
     let motion: ReturnType<typeof createTurntableMotion> | undefined;
     try {
       controls.enabled = false;
       motion = createTurntableMotion(model, potTurntablesRef.current.map(item => item.pivot), printSurfacesRef.current[0]);
-      // Fit the complete 360° swept silhouette so the spout and handle
-      // remain visible, without changing the actual editor camera/zoom.
-      const sweptBounds = new THREE.Box3();
-      const box = new THREE.Box3();
-      for (let i = 0; i < 16; i++) {
-        motion.setFraction(i / 16);
-        sweptBounds.union(box.setFromObject(model));
-      }
-      motion.restore();
-      const fit = cameraDistanceToFitBox(videoCamera, sweptBounds, target, direction, 0.91);
-      videoCamera.position.copy(target).addScaledVector(direction, Math.max(camera.position.distanceTo(target), fit));
-      videoCamera.lookAt(target);
-      videoCamera.updateProjectionMatrix();
+      // Respect the user's current framing even if a close zoom crops
+      // the handle/spout at some angles. The editor camera is not changed.
       renderer.setPixelRatio(1);
       renderer.setSize(TURNTABLE_VIDEO_SIZE, TURNTABLE_VIDEO_SIZE, false);
       const video = await recordTurntableCanvas(renderer.domElement, fraction => {

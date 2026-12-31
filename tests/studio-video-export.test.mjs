@@ -164,3 +164,37 @@ test('premature recorder stop rejects instead of downloading an incomplete turn'
   await assert.rejects(recordTurntableCanvas(fake.canvas,()=>{},new AbortController().signal,()=>{}),/提前结束/);
   assert.equal(fake.trackStops,1);
 });
+
+import { createVideoCamera } from '../src/studio-video-export.ts';
+import { readFileSync } from 'node:fs';
+
+test('video camera preserves actual user orbit and zoom instead of fitting the swept pot',()=>{
+  for(const distance of [2.7,5.2,12.0]){
+    const camera=new THREE.PerspectiveCamera(34,0.86,.01,100);
+    camera.position.set(distance*.6,1.1,distance*.8);
+    camera.zoom=1.35;
+    camera.lookAt(.2,.1,-.2);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    const original=camera.position.clone();
+    const video=createVideoCamera(camera);
+    assertVector(video.position,original);
+    assert.deepEqual(camera.quaternion.toArray(),video.quaternion.toArray());
+    assert.equal(video.zoom,1.35);
+    assert.equal(video.fov,34);
+    assert.equal(video.aspect,1);
+    assert.equal(camera.aspect,.86);
+    // The output is square but the projected vertical scale is unchanged.
+    const point=new THREE.Vector3(.2,.55,-.2);
+    assert.ok(Math.abs(point.clone().project(video).y-point.clone().project(camera).y)<1e-10);
+    camera.position.multiplyScalar(2);
+    assertVector(video.position,original);
+  }
+});
+test('video export snapshots the current camera before awaiting autosave and never auto-fits',()=>{
+  const studio=readFileSync(new URL('../src/PatternStudio.tsx',import.meta.url),'utf8');
+  const block=studio.slice(studio.indexOf('const exportVideo = async'),studio.indexOf('const downloadTemplate ='));
+  assert.ok(block.indexOf('createVideoCamera(camera)') < block.indexOf('await flushDraft()'));
+  assert.doesNotMatch(block,/cameraDistanceToFitBox|sweptBounds|videoCamera\.position\.copy/);
+  assert.match(block,/renderer\.render\(root, videoCamera\)/);
+});

@@ -12,6 +12,16 @@ const VIDEO_TYPES = [
   "video/webm",
 ];
 
+// The recording uses the exact current viewing distance, angle and camera
+// zoom. Only the output aspect is square; never auto-fit/zoom out a turn.
+export function createVideoCamera(camera: THREE.PerspectiveCamera) {
+  const videoCamera = camera.clone();
+  videoCamera.aspect = 1;
+  videoCamera.updateProjectionMatrix();
+  videoCamera.updateMatrixWorld(true);
+  return videoCamera;
+}
+
 export function videoFileExtension(type: string) {
   return type.toLowerCase().includes("mp4") ? "mp4" : "webm";
 }
