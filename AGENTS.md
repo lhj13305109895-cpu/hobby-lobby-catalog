@@ -20,6 +20,12 @@ Build app UI in `src/`. Keep `.openai/hosting.json`, `worker/index.js`, `scripts
 
 ## Durable Product Decisions
 
+- Use the original 180° rear-view illumination for the front of every studio pot and keep it consistent as the view turns. Retain the source paint, ink, steel finish, exposure and camera framing.
+
+- The 322 four-capacity studio group shows 1.0L, 1.3L, 1.6L and 2.0L left to right on one baseline, using one physical scale. Keep independent artwork, palettes and rotations for all four.
+
+- Studio 322 adds 1.6L (179 mm) and 2.0L (230 mm) at the original 364.11 mm wrap width. Extend only the straight wall, preserving the plastic assembly, shoulder and base. Keep artwork bottom-aligned at its actual height. In the 322 pair view these sizes go together, with the original 1.0L and 1.3L pairing retained.
+
 - The mini program selection page has a clear-all button beside its heading when the list contains items. Ask for confirmation, then clear the saved selection and reset the page's export links. Disable the action while an export is running.
 
 - The 62 mm cup exterior uses the same default beige (#ffeec2) as the 318 and 319 bodies in both standalone and set previews. Keep the metal liner and artwork colours independent.

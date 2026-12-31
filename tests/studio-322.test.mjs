@@ -120,12 +120,13 @@ test('322 capacities have correct names, equal widths, separate heights and shor
   assert.ok(!model322.is322Capacity(undefined));
   assert.equal(model322.get322BodyHeightMm('322'), 151);
   assert.equal(model322.get322BodyHeightMm('322-1.0'), 119);
-  for (const [capacity, blankAbove] of [['322', 51], ['322-1.0', 19]]) {
+  for (const [capacity, blankAbove] of [['322', 51], ['322-1.0', 19], ['322-1.6', 79], ['322-2.0', 130]]) {
+    assert.ok(model322.is322Capacity(capacity));
     const bodyHeight = model322.get322BodyHeightMm(capacity);
     const artHeight = model322.infer322ArtworkPrintHeight(36411, 10000, bodyHeight);
     assert.equal(artHeight, 100);
     assert.equal(bodyHeight - artHeight, blankAbove);
-    assert.equal(model322.infer322ArtworkPrintHeight(36411, 20000, bodyHeight), bodyHeight);
+    assert.equal(model322.infer322ArtworkPrintHeight(36411, 25000, bodyHeight), bodyHeight);
   }
   const studio = fs.readFileSync(new URL('../src/PatternStudio.tsx', import.meta.url), 'utf8');
   assert.ok(studio.includes('is322Capacity(initialCapacity)'), 'A direct 1.0L URL selects that size');
@@ -133,17 +134,19 @@ test('322 capacities have correct names, equal widths, separate heights and shor
   assert.ok(studio.includes('"322-1.0": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS }))'), 'Independent placement settings');
   assert.ok(studio.includes('capacityArtworksRef.current[targetCapacity]'), 'Artwork storage stays keyed by exact capacity');
   assert.ok(studio.includes('const templateHeightMm = is322 ? body322HeightMm'), 'Template uses full selected body height, not current artwork height');
-  assert.ok(studio.includes('<strong>322 1.0L</strong><small>364.11 × 119 mm</small>'));
-  assert.ok(studio.includes('<strong>322 1.3L</strong><small>364.11 × 151 mm</small>'));
+  assert.ok(studio.includes('ALL_322_SIZES.map(kind'));
+  assert.ok(studio.includes('{POT_322_WRAP_WIDTH_MM} × {get322BodyHeightMm(kind)} mm'));
 });
 
-test('322 1.0L shortens only the straight vessel wall, never the handle/lid or width', () => {
+for (const height of [119, 179, 230]) {
+test(`322 ${height} mm resizes only the straight vessel wall, never the handle/lid or width`, () => {
+  const delta = (height - 151) / 1000;
   const originalBody = gltf.scene.getObjectByName('BODY_PRINT_364_11x151').geometry;
   const originalFixtures = gltf.scene.getObjectByName('322_LID_HANDLE_SPOUT').geometry;
-  const short = gltf.scene.clone(true);
-  model322.configure322ModelHeight(short, 119);
-  const body = short.getObjectByName('BODY_PRINT_364_11x151').geometry;
-  const fixtures = short.getObjectByName('322_LID_HANDLE_SPOUT').geometry;
+  const resized = gltf.scene.clone(true);
+  model322.configure322ModelHeight(resized, height);
+  const body = resized.getObjectByName('BODY_PRINT_364_11x151').geometry;
+  const fixtures = resized.getObjectByName('322_LID_HANDLE_SPOUT').geometry;
   assert.notEqual(body, originalBody, 'Do not mutate the saved 1.3L source');
   assert.notEqual(fixtures, originalFixtures);
   assert.equal((body.index.count + fixtures.index.count) / 3, 500000, 'No overlay, missing triangles or geometry cuts');
@@ -156,14 +159,14 @@ test('322 1.0L shortens only the straight vessel wall, never the handle/lid or w
     assert.equal(after.getX(i), before.getX(i), 'Width remains unchanged');
     assert.equal(after.getZ(i), before.getZ(i));
     assert.equal(uv.getX(i), originalBody.attributes.uv.getX(i), 'Keep seam-safe wrap coordinates');
-    assert.ok(Math.abs(uv.getY(i) * 0.119 - after.getY(i)) < 1e-8, 'Height UVs remain calibrated in real millimetres');
+    assert.ok(Math.abs(uv.getY(i) * height / 1000 - after.getY(i)) < 2e-8, 'Height UVs remain calibrated in real millimetres');
     assert.ok(Math.abs(Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)) - 1) < 1e-6);
     if (before.getY(i) <= 0.012) {
       assert.equal(after.getY(i), before.getY(i), 'Preserve the rounded base');
       checkedBase++;
     }
     if (before.getY(i) >= 0.12) {
-      assert.ok(Math.abs(after.getY(i) - (before.getY(i) - 0.032)) < 1e-8, 'Preserve the shoulder curve');
+      assert.ok(Math.abs(after.getY(i) - (before.getY(i) + delta)) < 1e-8, 'Preserve the shoulder curve');
       checkedShoulder++;
     }
   }
@@ -177,7 +180,7 @@ test('322 1.0L shortens only the straight vessel wall, never the handle/lid or w
     const isHandle = Math.hypot(oldParts.getX(i), oldParts.getZ(i)) > 0.075;
     const isLid = oldParts.getY(i) >= 0.151;
     if (isHandle || isLid) {
-      assert.ok(Math.abs(newParts.getY(i) - (oldParts.getY(i) - 0.032)) < 1e-8,
+      assert.ok(Math.abs(newParts.getY(i) - (oldParts.getY(i) + delta)) < 2e-8,
         'Translate the plastic assembly rigidly; never vertically squash it');
       assert.equal(fixtures.attributes.normal.getY(i), originalFixtures.attributes.normal.getY(i));
     }
@@ -186,40 +189,41 @@ test('322 1.0L shortens only the straight vessel wall, never the handle/lid or w
   }
   assert.ok(checkedHandle > 1000 && checkedLid > 1000);
   assert.ok(handleBottom > 0, 'The unchanged handle still clears the shorter vessel base');
-  assert.ok(Math.abs(body.boundingBox.max.y - originalBody.boundingBox.max.y + 0.032) < 1e-8);
-  const geometryOnce = short.getObjectByName('BODY_PRINT_364_11x151').geometry;
-  model322.configure322ModelHeight(short, 119);
-  assert.equal(short.getObjectByName('BODY_PRINT_364_11x151').geometry, geometryOnce, 'Resizing is idempotent');
+  assert.ok(Math.abs(body.boundingBox.max.y - originalBody.boundingBox.max.y - delta) < 1e-8);
+  model322.configure322ModelHeight(resized, height);
+  assert.equal(resized.getObjectByName('BODY_PRINT_364_11x151').geometry, body, 'Resizing is idempotent');
   model322.configure322ModelHeight(gltf.scene, 151);
   assert.equal(gltf.scene.getObjectByName('BODY_PRINT_364_11x151').geometry, originalBody, 'Original 1.3L geometry is untouched');
 });
 
-test('322 1.0L shader prints 100 mm at 100/119 and 119 mm as full height', () => {
+test(`322 ${height} mm shader supports short and full-height artwork`, () => {
   const material = new THREE.MeshPhysicalMaterial();
-  const shaderForHeight = height => {
-    model322.configure322BodyPrint(material, height, 119);
+  const shaderForHeight = printHeight => {
+    model322.configure322BodyPrint(material, printHeight, height);
     const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
     material.onBeforeCompile(shader);
     return shader;
   };
-  assert.equal(shaderForHeight(100).uniforms.print322HeightRatio.value, 100 / 119);
-  assert.equal(shaderForHeight(119).uniforms.print322HeightRatio.value, 1);
+  assert.equal(shaderForHeight(100).uniforms.print322HeightRatio.value, 100 / height);
+  assert.equal(shaderForHeight(height).uniforms.print322HeightRatio.value, 1);
   assert.equal(material.transparent, false);
   assert.equal(material.polygonOffset, false);
 });
 
+}
+
 test('322 mixed pair uses equal physical scale and independently addresses each size', () => {
   const studio = fs.readFileSync(new URL('../src/PatternStudio.tsx', import.meta.url), 'utf8');
-  assert.ok(studio.includes(': getPairCapacities(pairMode)'), 'Renderer uses the shared, small-first pair mapping');
+  assert.ok(studio.includes('const selectedPair = getPairCapacities(pairMode, capacity)'), 'Renderer uses the shared, small-first pair mapping');
   assert.ok(studio.includes('const sizingSize = reference322Size ?? rawSize'), 'Both sizes reference the unshortened scan for equal scaling');
-  assert.ok(studio.includes('largeRoot.scale.setScalar(pairMode === "322" ? 1'), 'Do not enlarge the shared lid and handle');
+  assert.ok(studio.includes('if (pairMode === "319" || pairMode === "318") roots[1].scale.setScalar'), 'Do not enlarge the shared lid and handle');
   assert.ok(studio.includes('if (pairIs322 && printSource)'), 'Use the original vessel surface in pair mode too');
   assert.ok(studio.includes('allPrintMaterials.push(pairIs322 ? bodyMaterial : printMaterial)'));
-  assert.ok(studio.includes('if (nextMode === "322") changeCapacity("322-1.0", true)'));
+  assert.ok(studio.includes('if (nextMode === "322") changeCapacity(getPairCapacities(nextMode, capacity)[0], true)'));
   assert.ok(studio.includes('pairMode !== "none" && pairMode !== "322"'), 'Choosing a different 322 size retains its pair');
-  assert.ok(studio.includes('const activePrintIndex = pairMode === "322" ? (capacity === "322" ? 1 : 0)'), 'Removing an artwork targets only its selected size');
-  assert.ok(studio.includes('void applyFile(selectedFiles[0], 0, "322-1.0")'));
-  assert.ok(studio.includes('if (selectedFiles[1]) void applyFile(selectedFiles[1], 0, "322")'));
+  assert.ok(studio.includes('selectedPair.indexOf(capacity)'), 'Removing an artwork targets only its selected size');
+  assert.ok(studio.includes('selectedPair.indexOf(targetCapacity)'));
+  assert.ok(studio.includes('selectedPair.forEach((kind, index) => void applyFile(selectedFiles[index], 0, kind))'));
   assert.ok(studio.includes('setBodyColorState(nextPalette.bodyColor)') && studio.includes('setLidColorState(nextPalette.lidColor)'), 'Each 322 size restores its own saved colours');
   assert.ok(studio.includes('const targetSettings = targetCapacity === capacity && targetPotIndex === activePotIndex'), 'A two-file upload retains the other capacity\'s saved placement settings');
   assert.ok(studio.includes('>322 一大一小</button>'));

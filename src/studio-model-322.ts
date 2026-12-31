@@ -7,11 +7,13 @@ export const POT_322_DIAMETER_MM = POT_322_WRAP_WIDTH_MM / 3.1415926;
 export const POT_322_VARIANTS = {
   "322": { label: "322 1.3L", bodyHeightMm: POT_322_BODY_HEIGHT_MM },
   "322-1.0": { label: "322 1.0L", bodyHeightMm: 119 },
+  "322-1.6": { label: "322 1.6L", bodyHeightMm: 179 },
+  "322-2.0": { label: "322 2.0L", bodyHeightMm: 230 },
 } as const;
 export type Pot322Capacity = keyof typeof POT_322_VARIANTS;
 
 export function is322Capacity(capacity?: string | null): capacity is Pot322Capacity {
-  return capacity === "322" || capacity === "322-1.0";
+  return capacity != null && Object.hasOwn(POT_322_VARIANTS, capacity);
 }
 
 export function get322BodyHeightMm(capacity: string) {
@@ -24,9 +26,8 @@ export function infer322ArtworkPrintHeight(width: number, height: number, bodyHe
   ));
 }
 
-// Reuse the production 1.3L scan for the same-width 1.0L vessel. Remove 32 mm
-// from the straight wall only: retain the rounded base/shoulder and translate
-// the entire lid/spout/handle rigidly downward, without shrinking the handle.
+// Resize only the straight wall of the 1.3L scan. Move the shoulder and
+// complete plastic assembly together by -32, +28 or +79 mm.
 export function configure322ModelHeight(model: THREE.Object3D, bodyHeightMm: number) {
   if (bodyHeightMm === POT_322_BODY_HEIGHT_MM || model.userData.pot322BodyHeightMm === bodyHeightMm) return;
   const heightDelta = (POT_322_BODY_HEIGHT_MM - bodyHeightMm) / 1000;

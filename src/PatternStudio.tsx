@@ -11,7 +11,7 @@ import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.mjs?url";
 import "./pattern-studio-source.css";
 import { POT_322_WRAP_WIDTH_MM, POT_322_BODY_HEIGHT_MM, POT_322_DIAMETER_MM, POT_322_VARIANTS, is322Capacity, get322BodyHeightMm, infer322ArtworkPrintHeight, configure322ModelHeight, configure322BodyPrint, configure322FixtureColor } from "./studio-model-322";
 import { configure318PartColors, update318FixtureColor, is318Capacity } from "./studio-parts-318";
-import { createCapacityPalettes, setPaletteColor, tagPaletteMaterial, getMaterialPalette, getPairCapacities, CAPACITY_LABELS } from "./studio-palettes";
+import { createCapacityPalettes, setPaletteColor, tagPaletteMaterial, getMaterialPalette, getPairCapacities, CAPACITY_LABELS, ALL_322_SIZES } from "./studio-palettes";
 import { createPotDirections, attachPotTurntables, setPotDirection, applyPotTurnDrag, directionIndexForObject, type PotTurntable, type PotTurnStart } from "./studio-pot-directions";
 import { SET_POTS, resolveSetPot, setFamily, setTargets, setIndex, makeSetCup, arrangeSet, type SetPot, type SetFamily } from "./studio-sets";
 import { PLAID_LOOKS, findPlaid, setPlaidProof, type PlaidProof, type PlaidLook } from "./studio-plaid";
@@ -21,7 +21,7 @@ import { addSteelShader, setBrushedSteel } from "./studio-brushed-steel";
 
 type Finish = "matte" | "satin" | "gloss";
 type Capacity = keyof typeof CAPACITY_LABELS;
-type PairMode = "none" | "319" | "318" | "322";
+type PairMode = "none" | "319" | "318" | "322" | "322-all";
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -1452,6 +1452,8 @@ export function PotStudio() {
     "145": Array(4).fill(NEW_POT_WRAP_HEIGHT_MM),
     "322": Array(4).fill(POT_322_BODY_HEIGHT_MM),
     "322-1.0": Array(4).fill(POT_322_VARIANTS["322-1.0"].bodyHeightMm),
+    "322-1.6": Array(4).fill(POT_322_VARIANTS["322-1.6"].bodyHeightMm),
+    "322-2.0": Array(4).fill(POT_322_VARIANTS["322-2.0"].bodyHeightMm),
   });
   const wrapWidthMm = isTall ? TALL.wrapWidth : isCup ? CUP62.wrapWidth : is322 ? POT_322_WRAP_WIDTH_MM : isOneTwoLiter ? POT_12_WRAP_WIDTH_MM : isNewPot ? NEW_POT_WRAP_WIDTH_MM : WRAP_WIDTH_MM;
   const wrapHeightMm = isOneTwoLiter
@@ -1459,7 +1461,8 @@ export function PotStudio() {
     : directPrint || isNewPot ? newPotPrintHeightMm : isTwoLiter ? TWO_LITER_WRAP_HEIGHT_MM : STANDARD_WRAP_HEIGHT_MM;
   const templateHeightMm = is322 ? body322HeightMm : isTall ? TALL.height : isCup ? CUP62.maxPrintHeight : isNewPot ? NEW_POT_WRAP_HEIGHT_MM : wrapHeightMm;
   const capacityLabel = CAPACITY_LABELS[capacity];
-  const displayLabel = setPot ? CAPACITY_LABELS[setPot] + " 套装" : pairMode === "none" ? capacityLabel : `${pairMode} 一大一小`;
+  const all322 = pairMode === "322-all";
+  const displayLabel = setPot ? CAPACITY_LABELS[setPot] + " 套装" : all322 ? "322 四款同框" : pairMode === "none" ? capacityLabel : `${pairMode} 一大一小`;
   const viewportRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -1499,6 +1502,8 @@ export function PotStudio() {
     "145": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
     "322": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
     "322-1.0": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
+    "322-1.6": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
+    "322-2.0": Array.from({ length: 4 }, () => ({ ...INITIAL_SETTINGS })),
   });
   const [finish, setFinish] = useState<Finish>(!setPot && (capacity === "1.6" || capacity === "2.0") ? "gloss" : "matte");
   const capacityPalettesRef = useRef({
@@ -1553,13 +1558,14 @@ export function PotStudio() {
   const is319Row = sceneCapacity === "1.6" || sceneCapacity === "2.0";
   // Only shader uniforms change when adjusting the tall pot artwork.
   const sceneHeight = isTall ? TALL.height : setPot ? newPotPrintHeightsRef.current[setPot][0] : newPotPrintHeightMm;
+  const selectedPair = getPairCapacities(pairMode, capacity);
   const rotationTargets = setPot ? setTargets(setPot) : pairMode !== "none"
-    ? getPairCapacities(pairMode).map(kind => ({ capacity: kind, slot: 0 }))
+    ? selectedPair.map(kind => ({ capacity: kind, slot: 0 }))
     : Array.from({ length: groupCount }, (_, slot) => ({ capacity, slot }));
   const selectedRotationIndex = Math.min(rotationTargetIndex, rotationTargets.length - 1);
   const rotationTarget = rotationTargets[selectedRotationIndex];
   const rotationAngle = potDirectionsRef.current[rotationTarget.capacity][rotationTarget.slot];
-  const rotationTargetLabel = setPot ? setLabels[selectedRotationIndex] : pairMode !== "none"
+  const rotationTargetLabel = setPot ? setLabels[selectedRotationIndex] : all322 ? CAPACITY_LABELS[rotationTarget.capacity] : pairMode !== "none"
     ? `${selectedRotationIndex === 0 ? "小壶" : "大壶"} · ${CAPACITY_LABELS[rotationTarget.capacity]}`
     : `第 ${selectedRotationIndex + 1} 只`;
   const rotatePot = (index: number, degrees: number) => {
@@ -1606,7 +1612,7 @@ export function PotStudio() {
       controls.target.set(visualCenter.x, visualCenter.y, visualCenter.z);
       camera.position.y += centerShift;
       const viewDirection = is319Row ? POT_319_ROW_VIEW_DIRECTION : camera.position.clone().sub(controls.target).normalize();
-      const fittedDistance = cameraDistanceToFitBox(camera, displayBox, visualCenter, viewDirection, setPot ? 0.87 : pairMode === "322" || pairMode === "319" ? 0.86 : pairMode !== "none" ? 0.64 : is319Row && groupCount === 1 ? 0.8 : 0.88);
+      const fittedDistance = cameraDistanceToFitBox(camera, displayBox, visualCenter, viewDirection, setPot ? 0.87 : all322 ? 0.92 : pairMode === "322" || pairMode === "319" ? 0.86 : pairMode !== "none" ? 0.64 : is319Row && groupCount === 1 ? 0.8 : 0.88);
       camera.position.copy(visualCenter).addScaledVector(viewDirection, fittedDistance);
     }
     controls.update();
@@ -1651,7 +1657,7 @@ export function PotStudio() {
     scene.background = new THREE.Color(0xf8f8f6);
 
     // A narrower field of view keeps the short cup's lip and liner in view.
-    const camera = new THREE.PerspectiveCamera(setPot ? 21 : isTall ? 12 : isCup ? 18 : 34, 1, 0.01, 100);
+    const camera = new THREE.PerspectiveCamera(setPot ? 21 : all322 ? 14 : isTall ? 12 : isCup ? 18 : 34, 1, 0.01, 100);
     if (setPot || pairMode !== "none" || is319Row) camera.position.copy(PAIR_CAMERA_POSITION);
     else if (isNewPot) camera.position.copy(NEW_POT_CAMERA_POSITION);
     else if (isOneTwoLiter || directPrint) camera.position.copy(POT_12_CAMERA_POSITION);
@@ -1691,7 +1697,7 @@ export function PotStudio() {
     controls.minPolarAngle = lockedPolarAngle;
     controls.maxPolarAngle = lockedPolarAngle;
     controls.minDistance = 2.2;
-    controls.maxDistance = isTall ? 48 : setPot || pairMode !== "none" || groupCount > 1 ? 30 : isCup ? 22 : isTwoLiter ? 9 : 11.5;
+    controls.maxDistance = all322 ? 85 : isTall ? 48 : setPot || pairMode !== "none" || groupCount > 1 ? 30 : isCup ? 22 : isTwoLiter ? 9 : 11.5;
     if (setPot || pairMode !== "none" || is319Row) controls.target.copy(PAIR_CAMERA_TARGET);
     else if (isNewPot) controls.target.copy(NEW_POT_CAMERA_TARGET);
     else if (isOneTwoLiter || directPrint) controls.target.copy(POT_12_CAMERA_TARGET);
@@ -1753,13 +1759,10 @@ export function PotStudio() {
     key.position.set(4.5, 5.5, 4.5);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
-    scene.add(key);
     const fill = new THREE.DirectionalLight(0xffffff, 0.9);
     fill.position.set(-4.5, 5.5, 4.5);
-    scene.add(fill);
     const rim = new THREE.DirectionalLight(0xffffff, 0.7);
     rim.position.set(0, 4, -5);
-    scene.add(rim);
 
     // Long softboxes produce the broad, readable highlight bands visible on
     // the real coated vessel, without changing the established scene exposure.
@@ -1767,11 +1770,24 @@ export function PotStudio() {
     const frontSoftbox = new THREE.RectAreaLight(0xffffff, 2.0, 2.4, 0.28);
     frontSoftbox.position.set(-1.7, 1.45, 3.6);
     frontSoftbox.lookAt(0, 0.05, 0);
-    scene.add(frontSoftbox);
     const sideSoftbox = new THREE.RectAreaLight(0xffffff, 0.8, 1.5, 0.22);
     sideSoftbox.position.set(3.2, 0.85, 1.5);
     sideSoftbox.lookAt(0, 0, 0);
-    scene.add(sideSoftbox);
+    const lights = new THREE.Group();
+    lights.add(key, fill, rim, frontSoftbox, sideSoftbox);
+    scene.add(lights);
+
+    // Match the original rear view, including its room reflections. Keep the
+    // same lighting relative to the viewer as a single pot is turned.
+    if (!isCup || setPot) {
+      const orientLights = () => {
+        const yaw = controls.getAzimuthalAngle() + Math.PI;
+        lights.rotation.y = yaw;
+        scene.environmentRotation.y = yaw;
+      };
+      orientLights();
+      controls.addEventListener("change", orientLights);
+    }
 
     const floor = new THREE.Mesh(
       new THREE.CircleGeometry(7, 96),
@@ -1798,10 +1814,15 @@ export function PotStudio() {
       const uses319PairRecipe = pairMode === "319" || Boolean(single319Kind) || family === "319";
       const pairCapacities: Capacity[] = setPot ? [setPot] : single319Kind
         ? [single319Kind]
-        : getPairCapacities(pairMode);
+        : selectedPair;
       const modelPath = (kind: Capacity) => is322Capacity(kind) ? "/pot-322.glb" : kind === "1.2" ? "/pot-318-small.glb" : kind === "145" ? "/pot-145.glb" : "/pot.glb";
       try {
-        const gltfs = await Promise.all(pairCapacities.map((kind) => loader.loadAsync(modelPath(kind))));
+        // All 322 capacities share the same scan. Parse once, then resize
+        // independent scene clones before assigning each pot's materials.
+        const shared322 = all322 ? await loader.loadAsync(modelPath("322")) : null;
+        const gltfs = shared322
+          ? pairCapacities.map(() => ({ scene: shared322.scene.clone(true) }))
+          : await Promise.all(pairCapacities.map((kind) => loader.loadAsync(modelPath(kind))));
         if (disposed) return;
         const allBodyMaterials: THREE.MeshPhysicalMaterial[] = [];
         const allFixtureMaterials: Array<THREE.MeshPhysicalMaterial | THREE.MeshBasicMaterial> = [];
@@ -1817,8 +1838,7 @@ export function PotStudio() {
           const pairIs322 = is322Capacity(kind);
           const pairIsStandalone = pairIsNewPot || pairIsOneTwoLiter || pairIs322;
           const model = gltf.scene;
-          // Both 322 sizes use one physical scale, so the identical handle and
-          // diameter stay equal in the pair instead of enlarging the short pot.
+          // Use the unmodified scan as the common physical scale for each 322 pair.
           const reference322Size = pairIs322 ? new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()) : null;
           if (pairIs322) configure322ModelHeight(model, get322BodyHeightMm(kind));
           if (uses319PairRecipe) fill319ButtonTop(model);
@@ -2017,24 +2037,21 @@ export function PotStudio() {
           setReady(true);
           return;
         }
-        const largeRoot = makePairProduct(gltfs[1], pairCapacities[1]);
-        largeRoot.scale.setScalar(pairMode === "322" ? 1 : pairMode === "319" ? 1.18 : 1.22);
-        const alignBase = (root: THREE.Object3D) => {
-          root.updateMatrixWorld(true);
-          const box = new THREE.Box3().setFromObject(root);
+        const roots = pairCapacities.map((kind, index) => index === 0 ? smallRoot : makePairProduct(gltfs[index], kind));
+        if (pairMode === "319" || pairMode === "318") roots[1].scale.setScalar(pairMode === "319" ? 1.18 : 1.22);
+        const bounds = roots.map(root => new THREE.Box3().setFromObject(root));
+        const gap = all322 ? 0.32 : 0.22;
+        const rowWidth = bounds.reduce((sum, box) => sum + box.max.x - box.min.x, gap * (roots.length - 1));
+        let left = -rowWidth / 2;
+        roots.forEach((root, index) => {
+          const box = bounds[index];
           root.position.y += -1.16 - box.min.y;
-        };
-        alignBase(smallRoot);
-        alignBase(largeRoot);
-        const smallBox = new THREE.Box3().setFromObject(smallRoot);
-        const largeBox = new THREE.Box3().setFromObject(largeRoot);
-        const gap = 0.22;
-        const rowWidth = smallBox.getSize(new THREE.Vector3()).x + largeBox.getSize(new THREE.Vector3()).x + gap;
-        smallRoot.position.x = -rowWidth / 2 + smallBox.getSize(new THREE.Vector3()).x / 2;
-        largeRoot.position.x = rowWidth / 2 - largeBox.getSize(new THREE.Vector3()).x / 2;
+          root.position.x = left + (box.max.x - box.min.x) / 2;
+          left += box.max.x - box.min.x + gap;
+        });
         const displayGroup = new THREE.Group();
         displayGroup.name = "POT_GROUP";
-        displayGroup.add(smallRoot, largeRoot);
+        displayGroup.add(...roots);
         potTurntablesRef.current = attachPotTurntables(displayGroup, pairCapacities.map(kind => ({ capacity: kind, slot: 0 })), potDirectionsRef.current);
         const displayBox = new THREE.Box3().setFromObject(displayGroup);
         const visualCenter = displayBox.getCenter(new THREE.Vector3());
@@ -2044,7 +2061,7 @@ export function PotStudio() {
         if (pairMode === "318") framingCenter.y -= 0.28;
         controls.target.copy(framingCenter);
         const viewDirection = is319Row ? POT_319_ROW_VIEW_DIRECTION : camera.position.clone().sub(controls.target).normalize();
-        const distance = cameraDistanceToFitBox(camera, displayBox, framingCenter, viewDirection, pairMode === "322" || pairMode === "319" ? 0.86 : 0.6);
+        const distance = cameraDistanceToFitBox(camera, displayBox, framingCenter, viewDirection, all322 ? 0.92 : pairMode === "322" || pairMode === "319" ? 0.86 : 0.6);
         camera.position.copy(framingCenter).addScaledVector(viewDirection, distance);
         controls.update();
         modelMaterialsRef.current = allBodyMaterials;
@@ -2543,14 +2560,15 @@ export function PotStudio() {
       setGroupCount(1);
       force = true;
     }
-    if (!force && is322Capacity(nextCapacity) && pairMode !== "none" && pairMode !== "322") {
+    if (!force && ((is322Capacity(nextCapacity) && pairMode !== "none" && pairMode !== "322" && !all322)
+      || (all322 && !is322Capacity(nextCapacity)))) {
       setPairMode("none");
       setGroupCount(1);
     }
     if (!force && !is322Capacity(nextCapacity) && pairMode === "319" && nextCapacity !== "1.6" && nextCapacity !== "2.0") return;
     if (!force && !is322Capacity(nextCapacity) && pairMode === "318" && nextCapacity !== "1.2" && nextCapacity !== "145") return;
     if (!force && pairMode === "322" && !is322Capacity(nextCapacity)) return;
-    setRotationTargetIndex(nextSet ? setIndex(nextCapacity, nextSlot) : pairMode === "none" ? 0 : Math.max(0, getPairCapacities(pairMode).indexOf(nextCapacity)));
+    setRotationTargetIndex(nextSet ? setIndex(nextCapacity, nextSlot) : pairMode === "none" ? 0 : Math.max(0, getPairCapacities(pairMode, nextCapacity).indexOf(nextCapacity)));
     if (nextCapacity === capacity && nextSlot === activePotIndex && nextSet === setPot && !force) return;
     settingsByCapacityRef.current[capacity][activePotIndex] = settings;
     const nextArtwork = capacityArtworksRef.current[nextCapacity]?.[nextSlot];
@@ -2604,16 +2622,17 @@ export function PotStudio() {
       const next = nextMode === "none" ? setPot : getPairCapacities(nextMode)[0];
       changeCapacity(next, true);
       setPairMode(nextMode);
-      setGroupCount(nextMode === "none" ? 1 : 2);
+      setGroupCount(nextMode === "none" ? 1 : getPairCapacities(nextMode).length);
       setRotationTargetIndex(0);
       return;
     }
     setPairMode(nextMode);
     setActivePotIndex(0);
-    setGroupCount(nextMode === "none" ? 1 : 2);
+    setGroupCount(nextMode === "none" ? 1 : getPairCapacities(nextMode).length);
+    if (nextMode === "322-all") changeCapacity(ALL_322_SIZES[0], true);
     if (nextMode === "319") changeCapacity("1.6", true);
     if (nextMode === "318") changeCapacity("1.2", true);
-    if (nextMode === "322") changeCapacity("322-1.0", true);
+    if (nextMode === "322") changeCapacity(getPairCapacities(nextMode, capacity)[0], true);
     setRotationTargetIndex(0);
   };
 
@@ -2686,11 +2705,8 @@ export function PotStudio() {
     const targetPotIndex = requestedPotIndex;
     const targetDirectPrint = targetCapacity === "tall" || targetCapacity === "cup62" || is322Capacity(targetCapacity);
     const targetIsStandalone = targetCapacity === "145" || targetCapacity === "1.2" || targetDirectPrint;
-    const targetDisplayIndex = setPot ? setIndex(targetCapacity, targetPotIndex) : pairMode === "319"
-      ? (targetCapacity === "2.0" ? 1 : 0)
-      : pairMode === "318"
-        ? (targetCapacity === "145" ? 1 : 0)
-        : pairMode === "322" ? (targetCapacity === "322" ? 1 : 0) : targetPotIndex;
+    const targetDisplayIndex = setPot ? setIndex(targetCapacity, targetPotIndex)
+      : pairMode !== "none" ? selectedPair.indexOf(targetCapacity) : targetPotIndex;
     const targetSettings = targetCapacity === capacity && targetPotIndex === activePotIndex
       ? settings
       : settingsByCapacityRef.current[targetCapacity][targetPotIndex];
@@ -2775,19 +2791,8 @@ export function PotStudio() {
       void applyFile(selectedFiles[2] ?? selectedFiles[1], 1, "cup62");
       return;
     }
-    if (pairMode === "319") {
-      void applyFile(selectedFiles[0], 0, "1.6");
-      if (selectedFiles[1]) void applyFile(selectedFiles[1], 0, "2.0");
-      return;
-    }
-    if (pairMode === "318") {
-      void applyFile(selectedFiles[0], 0, "1.2");
-      if (selectedFiles[1]) void applyFile(selectedFiles[1], 0, "145");
-      return;
-    }
-    if (pairMode === "322") {
-      void applyFile(selectedFiles[0], 0, "322-1.0");
-      if (selectedFiles[1]) void applyFile(selectedFiles[1], 0, "322");
+    if (pairMode !== "none") {
+      selectedPair.forEach((kind, index) => void applyFile(selectedFiles[index], 0, kind));
       return;
     }
     const nextCount = Math.min(4, Math.max(groupCount, selectedFiles.length));
@@ -2828,7 +2833,7 @@ export function PotStudio() {
     if (objectUrlsRef.current[capacity]) objectUrlsRef.current[capacity]![activePotIndex] = undefined;
     uploadedTextureRef.current = null;
     uploadedAspectRatioRef.current = null;
-    const activePrintIndex = pairMode === "322" ? (capacity === "322" ? 1 : 0) : setPot ? setPart : activePotIndex;
+    const activePrintIndex = pairMode !== "none" ? selectedPair.indexOf(capacity) : setPot ? setPart : activePotIndex;
     const activeMaterial = printMaterialsRef.current[activePrintIndex];
     if (activeMaterial) {
       activeMaterial.map = null;
@@ -2875,7 +2880,7 @@ export function PotStudio() {
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = `${setPot ? "套装" : isCup ? "杯身" : "壶身"}图案预览-${displayLabel}${singlePot ? `-第${activePotIndex + 1}只-高清` : pairMode !== "none" ? "-一大一小" : groupCount > 1 ? `-组合${groupCount}只` : ""}-${Date.now()}.png`;
+        link.download = `${setPot ? "套装" : isCup ? "杯身" : "壶身"}图案预览-${displayLabel}${singlePot ? `-第${activePotIndex + 1}只-高清` : pairMode !== "none" ? "" : groupCount > 1 ? `-组合${groupCount}只` : ""}-${Date.now()}.png`;
         link.click();
         URL.revokeObjectURL(url);
       }, "image/png");
@@ -3023,7 +3028,7 @@ export function PotStudio() {
         <div className="brand-mark">器</div>
         <div>
           <h1>{setPot ? family + " 套装" : isCup ? "杯身图案试样台" : "壶身图案试样台"}</h1>
-          <p>{displayLabel} · 展开图即时上样 · {wrapWidthMm} × {wrapHeightMm} mm{pairMode !== "none" ? " · 一大一小组合" : groupCount > 1 ? ` · ${groupCount}只组合` : ""}</p>
+          <p>{displayLabel} · {all322 ? capacityLabel : "展开图即时上样"} · {wrapWidthMm} × {wrapHeightMm} mm{pairMode === "none" && groupCount > 1 ? ` · ${groupCount}只组合` : ""}</p>
         </div>
         <div className="top-actions">
           <a className="studio-back-link" href="/">返回花色目录</a>
@@ -3074,12 +3079,12 @@ export function PotStudio() {
               <button className={sceneCapacity === "145" ? "active" : ""} onClick={() => chooseModel("145")}>
                 <strong>318 2.0L</strong><small>Φ145 × 171 mm</small>
               </button>
-              <button className={`model-322-button ${sceneCapacity === "322" ? "active" : ""}`} onClick={() => chooseModel("322")}>
-                <strong>322 1.3L</strong><small>364.11 × 151 mm</small>
-              </button>
-              <button className={`model-322-button ${sceneCapacity === "322-1.0" ? "active" : ""}`} onClick={() => chooseModel("322-1.0")}>
-                <strong>322 1.0L</strong><small>364.11 × 119 mm</small>
-              </button>
+              {ALL_322_SIZES.map(kind => (
+                <button key={kind} className={`model-322-button ${sceneCapacity === kind ? "active" : ""}`}
+                  aria-pressed={sceneCapacity === kind} onClick={() => chooseModel(kind)}>
+                  <strong>{CAPACITY_LABELS[kind]}</strong><small>{POT_322_WRAP_WIDTH_MM} × {get322BodyHeightMm(kind)} mm</small>
+                </button>
+              ))}
               <button className={`model-322-button ${isTall ? "active" : ""}`} aria-pressed={isTall} onClick={() => chooseModel("tall")}>
                 <strong>{CAPACITY_LABELS.tall}</strong><small>{TALL.wrapWidth} × {TALL.height} mm</small>
               </button>
@@ -3096,6 +3101,12 @@ export function PotStudio() {
               <button className={pairMode === "319" ? "active" : ""} onClick={() => changePairMode("319")}>319 一大一小</button>
               <button className={pairMode === "318" ? "active" : ""} onClick={() => changePairMode("318")}>318 一大一小</button>
               <button className={pairMode === "322" ? "active" : ""} onClick={() => changePairMode("322")}>322 一大一小</button>
+            </div>
+            <div className="segmented set-presets" role="group" aria-label="322 四个容量组合">
+              <button style={{ gridColumn: "1 / -1" }} className={all322 ? "active" : ""} aria-pressed={all322}
+                onClick={() => changePairMode("322-all")}>
+                <strong>322 四款同框</strong><small>1.0L · 1.3L · 1.6L · 2.0L</small>
+              </button>
             </div>
             <div className="segmented set-presets" role="group" aria-label="一壶两杯套装">
               {(["319", "318"] as const).map(key => (
@@ -3114,7 +3125,7 @@ export function PotStudio() {
                 ))}
               </div>
             </div>}
-            {pairMode !== "none" && (
+            {all322 ? <p className="group-note">在上方选容量可单独上图。一次上传四张时，按容量从小到大依次贴图。</p> : pairMode !== "none" && (
               <p className="group-note">小壶在左、大壶在右。上方切换两个对应壶型，可分别上传和调整它们各自的图案。</p>
             )}
           </section>
@@ -3191,7 +3202,7 @@ export function PotStudio() {
                 {rotationTargets.map((target, index) => <button key={`${target.capacity}-${target.slot}`}
                   className={index === selectedRotationIndex ? "active" : ""}
                   aria-pressed={index === selectedRotationIndex} onClick={() => setRotationTargetIndex(index)}>
-                  {setPot ? setLabels[index] : pairMode === "none" ? `第 ${index + 1} 只` : index === 0 ? "小壶" : "大壶"}
+                  {setPot ? setLabels[index] : all322 ? CAPACITY_LABELS[target.capacity].split(" ")[1] : pairMode === "none" ? `第 ${index + 1} 只` : index === 0 ? "小壶" : "大壶"}
                 </button>)}
               </div>
               <label className="pot-direction-slider">
@@ -3286,14 +3297,14 @@ export function PotStudio() {
             {pairMode !== "none" && <div className="pair-color-target">
               <strong>单独调色 · 当前：{capacityLabel}</strong>
               <div className="segmented" aria-label="选择要调色的壶">
-                {getPairCapacities(pairMode).map((kind, index) => (
+                {selectedPair.map((kind, index) => (
                   <button key={kind} className={capacity === kind ? "active" : ""}
                     aria-pressed={capacity === kind} onClick={() => changeCapacity(kind)}>
-                    {index === 0 ? "小壶" : "大壶"} · {CAPACITY_LABELS[kind]}
+                    {!all322 && (index === 0 ? "小壶 · " : "大壶 · ")}{CAPACITY_LABELS[kind]}
                   </button>
                 ))}
               </div>
-              <small>以下颜色只影响选中的壶，另一只保持不变。</small>
+              <small>以下颜色只影响选中的壶，其他壶保持不变。</small>
             </div>}
             <div className={isCup ? "segmented" : "segmented pot-finish-options"}>
               {(["matte", "satin", "gloss"] as Finish[]).map((item) => (

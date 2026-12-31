@@ -6,7 +6,7 @@ import { STUDIO_CAPACITIES, createCapacityPalettes, setPaletteColor, getPairCapa
 
 test('the single cup and set cups start with the same beige as the pots and stay independently editable', () => {
   const palettes = createCapacityPalettes('#ffeec2', '#ffeec2');
-  assert.equal(new Set(Object.values(palettes)).size, 8);
+  assert.equal(new Set(Object.values(palettes)).size, STUDIO_CAPACITIES.length);
   for (const capacity of STUDIO_CAPACITIES) assert.deepEqual(palettes[capacity], {bodyColor:'#ffeec2',lidColor:'#ffeec2'});
   setPaletteColor(palettes, 'cup62', 'bodyColor', '#ffffff');
   for (const pot of [...getPairCapacities('318'), ...getPairCapacities('319')]) {
@@ -16,6 +16,12 @@ test('the single cup and set cups start with the same beige as the pots and stay
   assert.deepEqual(getPairCapacities('319'), ['1.6','2.0']);
   assert.deepEqual(getPairCapacities('318'), ['1.2','145']);
   assert.deepEqual(getPairCapacities('322'), ['322-1.0','322']);
+  assert.deepEqual(getPairCapacities('322-all'), ['322-1.0','322','322-1.6','322-2.0']);
+  for (const size of ['322-1.0','322']) assert.deepEqual(getPairCapacities('322', size), ['322-1.0','322']);
+  for (const size of ['322-1.6','322-2.0']) {
+    assert.deepEqual(getPairCapacities('322', size), ['322-1.6','322-2.0']);
+    assert.ok(palettes[size]);
+  }
 });
 
 for (const family of ['318','319','322']) {
